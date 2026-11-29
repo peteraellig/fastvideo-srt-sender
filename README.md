@@ -2,32 +2,39 @@
 
 Windows SRT streaming encoder for up to four SDI send streams and one SDI receive (return)
 
-Mit fastvideo SRT streamer lassen sich unter Windows bis zu vier SRT-Streams gleichzeitig senden und ein weiterer empfangen. Jede Sendekachel hat ihren eigenen Eingang, ihre eigene Qualität und ihr eigenes Ziel. So lässt sich dasselbe SDI-Signal in mehreren Bitraten verteilen oder jeder Stream aus einem anderen Eingang speisen.
+Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.
 
-![Hauptfenster von fastvideo SRT streamer](logo/main.png)
+![Main window of fastvideo SRT streamer](logo/main.png)
 
-## Installation und erster Stream
+## Install and start your first stream
 
-1. Den [Windows-Installer für Version 0.1.9](https://github.com/peteraellig/fastvideo-srt-streamer/releases/tag/v0.1.9) herunterladen und ausführen. Das Programm benötigt Windows x64 und die Microsoft Edge WebView2 Runtime. Für SDI muss Blackmagic Desktop Video installiert sein.
-2. Auf der Gegenstelle einen SRT-Listener einrichten. Der Streamer baut jede Verbindung als **Caller** auf, auch beim Empfang.
-3. In einer Sendekachel das Zahnrad öffnen, einen SDI-Eingang oder das Testbild wählen und Host, Port sowie bei Bedarf Stream-ID und Passphrase des Listeners eintragen. Qualität und Tonspuren einstellen und die Kachel starten.
-4. Zum Empfang die Verbindung in der Empfangskachel konfigurieren und SDI oder Open Media Transport (OMT) als Ausgang wählen.
+1. Download and run the [Windows installer for version 0.1.9](https://github.com/peteraellig/fastvideo-srt-streamer/releases/tag/v0.1.9). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
+3. Open the settings (⚙) on a send tile. Select an SDI input or the test pattern, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
+4. To receive a return stream, configure the listener connection on the receive tile and select SDI or Open Media Transport (OMT) as the output.
 
-## Bild, Ton und Betrieb
+## Video, audio and productions
 
-- H.264 oder H.265 in MPEG-TS. Beim Start prüft das Programm, welche Encoder auf dem PC konstante Bitrate liefern. Es unterstützt NVIDIA NVENC, Intel Quick Sync und Software-Encoding je nach Codec und System.
-- AAC-Ton von einem Stereopaar bis zu 16 Kanälen in acht Stereospuren.
-- Eine Produktion speichert die vier Sendekacheln, den Empfänger, die SRT-Vorgaben und die Vorschaurate. Gespeicherte Produktionsdateien enthalten konfigurierte Passphrasen im Klartext.
-- Für Live-Schnitte mit mehreren Streams den zeitlichen Versatz am Empfänger abgleichen. Die Streams haben unabhängige SRT-Verbindungen und können um mehrere Bilder versetzt ankommen. Nach einem Neustart oder einer Änderung den Versatz erneut prüfen.
+- **Video.** Each send tile encodes H.264 or H.265 in MPEG-TS. At startup, the streamer checks which encoders on your PC can maintain a constant bitrate (CBR). Options include NVIDIA NVENC, Intel Quick Sync and software encoding, depending on the codec and system.
+- **Audio.** Select one stereo pair or carry up to 16 channels as eight AAC stereo tracks.
+- **Productions.** Save all four send tiles, the receiver settings, the SRT defaults and the preview frame rate together as a named production. Saved production files contain any configured passphrases in plain text.
+- **Synchronisation.** Each tile has its own SRT connection, so streams can arrive several frames apart. When cutting live between streams, align the inputs at the receiver. Check the offset again after a restart or a settings change.
 
-Die integrierte **Help** erklärt die Einstellungen und die Synchronisationsmessung. [Hilfetext mit Abbildungen](web/help.html)
+Open **Help** in the application for illustrated settings and the results of the synchronisation test. [Illustrated help](web/help.html)
 
-## Aus dem Quellcode bauen
+## Build from source
 
-Unter Windows x64 werden Go (Version siehe go.mod), MSVC mit Windows SDK und Blackmagic Desktop Video benötigt. Im Projektverzeichnis zuerst `./media/Build-Media.ps1`, dann `./build.ps1` in PowerShell ausführen. Die Programme liegen anschliessend in `bin`. Für das Installationspaket mit Inno Setup `./installer/build-setup.ps1` aufrufen.
+On 64-bit Windows, install the Go version listed in [go.mod](go.mod), MSVC with the Windows SDK, and Blackmagic Desktop Video. From the project directory, run these scripts in PowerShell in the order shown.
 
-## Lizenzen und FFmpeg-Quellcode
+```powershell
+./media/Build-Media.ps1
+./build.ps1
+```
 
-Der eigene Programmcode steht unter der [BSD Zero Clause License (0BSD)](LICENSE). Der Installer verwendet dynamisch gelinkte FFmpeg-Bibliotheken unter LGPLv3. Für OMT und weitere mitgelieferte Komponenten gelten die jeweiligen [Lizenztexte](licenses/).
+The executables are written to `bin`. To build the Windows installer, install Inno Setup and run `./installer/build-setup.ps1`.
 
-Zum Build vom 9. November 2026 gehören der [FFmpeg-Quellcode](https://github.com/peteraellig/fastvideo-srt-streamer/releases/download/v0.1.9/FFmpeg-a35157abb9-source.zip) und die [BtbN-Build-Skripte mit Patches und Bezugsquellen der Abhängigkeiten](https://github.com/peteraellig/fastvideo-srt-streamer/releases/download/v0.1.9/FFmpeg-Builds-c9fe511406-source.zip). Die [Build-Daten](third_party/ffmpeg/BUILD.txt) nennen die Konfiguration und SHA-256-Prüfsummen der fünf DLLs.
+## Licences and FFmpeg source code
+
+The streamer's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. OMT and other bundled components have their own [licence notices](licenses/).
+
+For the 9 November 2026 FFmpeg build, the release includes the [FFmpeg source code](https://github.com/peteraellig/fastvideo-srt-streamer/releases/download/v0.1.9/FFmpeg-a35157abb9-source.zip) and the [BtbN build scripts](https://github.com/peteraellig/fastvideo-srt-streamer/releases/download/v0.1.9/FFmpeg-Builds-c9fe511406-source.zip), including patches and source locations for dependencies. The [build details](third_party/ffmpeg/BUILD.txt) list the configuration and SHA-256 checksums for all five FFmpeg DLLs.
