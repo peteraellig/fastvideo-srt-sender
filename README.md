@@ -1,5 +1,7 @@
 # fastvideo SRT streamer
 
+Windows SRT streaming encoder for up to four SDI send streams and one SDI receive (return)
+
 Mit fastvideo SRT streamer lassen sich unter Windows bis zu vier SRT-Streams gleichzeitig senden und ein weiterer empfangen. Jede Sendekachel hat ihren eigenen Eingang, ihre eigene Qualität und ihr eigenes Ziel. So lässt sich dasselbe SDI-Signal in mehreren Bitraten verteilen oder jeder Stream aus einem anderen Eingang speisen.
 
 ![Hauptfenster von fastvideo SRT streamer](logo/main.png)
