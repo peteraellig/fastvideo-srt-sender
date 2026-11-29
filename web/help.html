@@ -1,0 +1,138 @@
+<!-- Help text, loaded into the Help window of the interface. Pictures: web\help\*.png (made from test signals). -->
+<nav class="toc">
+  <button type="button" data-help="h-over">Overview</button>
+  <button type="button" data-help="h-sync">Synchronisation</button>
+  <button type="button" data-help="h-system">System</button>
+  <button type="button" data-help="h-send">Send tiles</button>
+  <button type="button" data-help="h-settings">Tile settings</button>
+  <button type="button" data-help="h-recv">Receive</button>
+  <button type="button" data-help="h-general">General setup</button>
+  <button type="button" data-help="h-tips">Setting up a PC</button>
+</nav>
+
+<section id="h-over">
+  <h3>What the program does</h3>
+  <p><b>fastvideo SRT streamer</b> sends up to <b>four SRT streams</b> and receives <b>one</b>. Each send tile has its own input, quality and target:
+    one SDI input in four qualities, four different inputs, or a mix.</p>
+  <ul>
+    <li><b>All connections are SRT callers.</b> The other side (for example SRT Bridge) has to be the listener and is addressed by host, port and stream ID.</li>
+    <li><b>Video:</b> H.264 or H.265 in MPEG-TS. Encoders: NVIDIA (NVENC), Intel Quick Sync, software.</li>
+    <li><b>Sound:</b> AAC, from one stereo pair up to all 16 channels as 8 stereo tracks.</li>
+    <li><b>Receiving:</b> picture and sound go to an SDI output or to OMT.</li>
+    <li>A tile with a connection is <b>green</b>. The label in its top right corner says in words what is going on.</li>
+  </ul>
+</section>
+
+<section id="h-sync" class="warnBox">
+  <h3>Synchronisation between streams</h3>
+  <p><b>The streams are not synchronised with each other.</b></p>
+  <ul>
+    <li>Every SDI input in use is captured and encoded in <b>its own process with its own time base</b>. Tiles that use the same input share that process.</li>
+    <li>Every tile has <b>its own SRT connection</b> and, with CBR, its own pacer holding a reserve of roughly 0.1 s that varies a little.</li>
+    <li>The streams can therefore <b>arrive offset by several pictures</b>, also tiles of the same input, and in <b>long running productions the signals may drift apart</b>.</li>
+    <li>Any change of a tile (settings, start, stop) restarts the process of its input. The other tiles of that input pause for about a second, and their offset may be different afterwards.</li>
+  </ul>
+  <h4>One-hour measurement (version 0.1.5)</h4>
+  <p>Three streams from two SDI inputs (1080p50, H.264, CBR, 8000 and 2500 kbit/s), received on the same PC. Both SDI signals came through the same video mixer.</p>
+  <ul>
+    <li><b>No drift between the streams:</b> their average offset changed by less than 1.5 ms per hour and stayed within about 10 ms. No pictures were dropped.</li>
+    <li><b>Single pictures vary:</b> within one stream and 10 seconds, the arrival delay of the pictures typically differed by about 50 ms (2.5 pictures), at most by 70 ms at 8000 kbit/s and 90 ms at 2500 kbit/s. The receiving software needs a buffer that covers this.</li>
+    <li><b>Receiver clock:</b> all three streams moved evenly by about 0.08 s per hour against the clock of the PC. A receiver running on its own clock has to make up for such a difference, for example by repeating or leaving out a picture now and then.</li>
+    <li><b>Not measured:</b> sources with independent clocks (cameras without genlock), runs longer than one hour, a real network with packet loss, the receiving software, the offset at the start and after a restart.</li>
+  </ul>
+  <p>For live cutting with several of these streams, align the delay of each input in the receiving software, and check it again during a long production and after any change.</p>
+</section>
+
+<section id="h-system">
+  <h3>System</h3>
+  <img src="help/system.png" alt="The four system panels: CPU, GPU, RAM and network">
+  <dl>
+    <dt>CPU</dt><dd>load of the whole PC and the share of this program (with its media processes and window); the lines show the last 60 seconds.</dd>
+    <dt>GPU</dt><dd>load of the graphics card, video encoder and decoder, graphics memory. NVIDIA cards also show temperature and power; other cards are read from the Windows counters. Intel counts Quick Sync mostly as video decode.</dd>
+    <dt>RAM</dt><dd>memory in use on the PC and by this program.</dd>
+    <dt>Network</dt><dd>every connected network adapter: link speed, upload, download, load, errors and discarded packets since the program started. In the corner the sum of the SRT streams. Connections to this PC itself (localhost) do not use an adapter.</dd>
+  </dl>
+</section>
+
+<section id="h-send">
+  <h3>Send tiles</h3>
+  <div class="helpCols">
+    <img src="help/send.png" alt="A send tile that is connected, shown in green">
+    <div>
+      <dl>
+        <dt>Label</dt><dd>■ Off · ◌ Starting · ◌ Calling… (no answer yet) · ● Sending · ● Connected · no input (connected, but no SDI signal) · ! Error. The reason of an error stands at the bottom of the tile.</dd>
+        <dt>⚙</dt><dd>opens the settings of the tile.</dd>
+        <dt>Preview</dt><dd>the picture at the input, not the encoded stream.</dd>
+        <dt>Mbit/s · RTT</dt><dd>what goes over the network now, with SRT headers and repeated packets · time to the other side and back. The line below shows the last 60 seconds.</dd>
+        <dt>ms of 20</dt><dd>time this PC needs per picture, against the time one picture lasts (20 ms at 50 pictures, 40 ms at 25). Marked ▲ when it gets close.</dd>
+        <dt>Encoder drops</dt><dd>pictures the PC did not manage in time. Drops while the tile starts are set back to 0 after 5 seconds without a new one.</dd>
+        <dt>Net drops</dt><dd>data that really got lost on the way out: given up by SRT, or thrown away because the network did not keep up. The count goes back to 0 after <b>1 minute without a new drop</b>, and on a <b>double click</b> on the value. A 0 therefore does not say that nothing was ever lost; what was cleared is written to the log.</dd>
+        <dt>Channel bars</dt><dd>sound level of every channel at the input. Framed channels are sent by this tile. Red: close to full level.</dd>
+        <dt>Retrans · Reported lost</dt><dd>packets sent again · packets the other side reported missing. SRT repairs these; nothing is missing as long as the drops stay 0.</dd>
+        <dt>SRT drops · Overflow</dt><dd>the two parts of Net drops.</dd>
+        <dt>Send buffer · Pacer</dt><dd>data not yet confirmed by the other side · reserve of the pacer that sends a CBR stream evenly.</dd>
+        <dt>Start / Stop</dt><dd>switches the tile. Tiles that were on start again by themselves at the next program start.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="h-settings">
+  <h3>Tile settings (⚙)</h3>
+  <div class="helpCols">
+    <img src="help/settings.png" alt="The settings window of a send tile">
+    <div>
+      <dl>
+        <dt>Input</dt><dd>an SDI port of the card, or a test signal: colour bars (each sound channel with its own tone: channel 1 = 300 Hz, +100 Hz per channel), 1080i50 with field motion, or black with silence.</dd>
+        <dt>Codec · Encoder</dt><dd>H.264 or H.265 · Auto takes NVIDIA, then Intel, then software. Only encoders that passed the check at program start can be used.</dd>
+        <dt>NVENC preset</dt><dd>NVIDIA only. p1 is the fastest, p7 gives the best picture and takes longest; p4 is the standard. Quick Sync always runs at its fastest setting.</dd>
+        <dt>Resolution</dt><dd>As input sends the size that comes in; 1080, 720, 540 or 360 scale down.</dd>
+        <dt>Video bitrate · CBR</dt><dd>With CBR the stream keeps a constant rate, also with a black or still picture (video plus 12 %, sound plus 20 % for packing). Without CBR the bitrate is the upper limit and a quiet picture needs much less.</dd>
+        <dt>Audio</dt><dd>all 8 or all 16 channels (one stereo track per two channels), one pair, one channel on left and right, or none. The receiver has to support the number of channels; many programs take 8.</dd>
+        <dt>Audio bitrate</dt><dd>for each stereo track: 128, 192 or 256 kbit/s.</dd>
+        <dt>Interlaced</dt><dd>A 1080i input sent at full size stays interlaced and is marked as such. The FastVideo receiver recognises H.264 and H.265; for other receivers use H.264. At a smaller size only the first field is sent, as progressive pictures.</dd>
+        <dt>SRT</dt><dd>host, port, stream ID, passphrase (empty, or 10 to 79 characters) and latency. A higher latency gives SRT more time to repair lost packets.</dd>
+        <dt>Use default</dt><dd>puts the default listener IP, port and latency from General setup into Host, Port and Latency; Save keeps them. A later change of the defaults does not change the tile. Without a default listener IP only port and latency are taken over.</dd>
+        <dt>Save</dt><dd>Save or the Enter key keeps the changes; Cancel throws them away.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="h-recv">
+  <h3>Receive</h3>
+  <img src="help/receive.png" alt="The receive tile with picture, values and Start/Stop">
+  <dl>
+    <dt>SRT</dt><dd>the receiver calls too: enter host, port and stream ID of what you want to fetch (with SRT Bridge for example <code>stream ID*forward</code>).</dd>
+    <dt>Decoder</dt><dd>Auto uses the graphics card and falls back to software.</dd>
+    <dt>Output</dt><dd>No output (preview only), an SDI port or OMT with its own name. An SDI port that a running send tile uses as input cannot be chosen, and a port another program holds is reported. HDMI is not available yet.</dd>
+    <dt>SDI output</dt><dd>takes the picture format of the stream, with 2, 8 or 16 sound channels as far as the card allows.</dd>
+    <dt>Out detail</dt><dd>for SDI: pictures shown late, dropped, repeated or black, missing sound samples and new synchronisations since the output started. Constantly rising numbers point to a problem.</dd>
+  </dl>
+</section>
+
+<section id="h-general">
+  <h3>General setup</h3>
+  <img src="help/general.png" alt="General setup with productions and preview rate">
+  <dl>
+    <dt>Productions</dt><dd>A production holds all four send tiles, the receiver, the SRT defaults and the preview rate. <b>Save</b> stores the current setup under a name, <b>Load</b> (or a double click) takes it over, <b>Delete</b> removes it.</dd>
+    <dt>Loading</dt><dd>stops all streams. Press Start when you are ready.</dd>
+    <dt>saved · changed</dt><dd>says whether the setup still is what is stored in the production. Every change is also kept without Save and comes back at the next program start.</dd>
+    <dt>Open folder</dt><dd>each production is one file; copy it to another PC into the same folder. <b>The files contain the passphrases in plain text.</b></dd>
+    <dt>SRT defaults</dt><dd><b>Default listener IP</b>, <b>Default port</b> and <b>Default latency</b> (standard 120 ms) for the send tiles, taken over there with <b>Use default</b>. Saved when you leave the field or press Enter, and part of each production; a production stored without them keeps the present ones.</dd>
+    <dt>Preview pictures per second</dt><dd>off to 25, standard 25. Changes at once without interrupting streams. Fewer pictures mainly save processor time of the window; sending has priority in any case.</dd>
+    <dt>Encoder check</dt><dd>at the bottom of the page: which encoders of this PC open and keep CBR, and why one is locked.</dd>
+  </dl>
+</section>
+
+<section id="h-tips">
+  <h3>Setting up a PC</h3>
+  <ul>
+    <li><b>Encoding:</b> an NVIDIA graphics card or Intel graphics, with a current driver.</li>
+    <li><b>SDI:</b> Blackmagic Desktop Video.</li>
+    <li><b>NVIDIA, set once:</b> NVIDIA Control Panel → Manage 3D settings → Global settings → Power management mode → <b>Prefer maximum performance</b>. Without it the card clocks down and encoding takes longer.</li>
+    <li>All tiles share the video encoder of the graphics card: the time per picture rises with every tile.</li>
+    <li>Closing the window ends the program and all streams; it asks first while send tiles are on.</li>
+    <li>Settings: <code>%APPDATA%\FastVideoStreamer</code> · log: <code>%LOCALAPPDATA%\FastVideoStreamer</code></li>
+  </ul>
+</section>

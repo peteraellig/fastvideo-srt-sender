@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fastvideo SRT streamer</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="topLeft">
+    <div class="probe" id="probeLine">Checking encoders…</div>
+  </div>
+  <img class="titleLogo" src="title.png" alt="fastvideo SRT streamer">
+  <div class="topRight"><div class="credit" id="credit">Peter Aellig</div><div id="clock">–</div></div>
+</header>
+<main>
+  <section class="system" id="system">
+    <div class="panel" id="pCpu"></div>
+    <div class="panel" id="pGpu"></div>
+    <div class="panel" id="pMem"></div>
+    <div class="panel net" id="pNet"></div>
+  </section>
+
+  <section class="grid" id="tiles"></section>
+
+  <div class="bottomRow">
+  <section class="tile recv" id="recvTile">
+    <div class="tileHead">
+      <div class="title"><h2 id="recvName">Receive</h2><span class="sub" id="recvSub"></span></div>
+      <span class="badge off" id="recvBadge">■ Off</span>
+      <button class="icon" id="recvEdit" title="Settings">⚙</button>
+    </div>
+    <div class="recvBody">
+      <div class="preview"><img id="recvImg" alt="" hidden><div class="ph" id="recvPh">Off</div></div>
+      <div>
+        <div class="kpis" id="recvKpis"></div>
+        <svg class="spark" id="recvSpark" viewBox="0 0 120 24" preserveAspectRatio="none"></svg>
+        <div class="facts two" id="recvFacts"></div>
+      </div>
+    </div>
+    <div class="tileFoot"><span class="msg" id="recvMsg"></span><button class="primary" id="recvBtn">Start</button></div>
+  </section>
+
+  <section class="tile general" id="general">
+    <div class="tileHead"><div class="title"><h2>General setup</h2><span class="sub" id="prodSub"></span></div><button class="primary" id="helpOpen">Help</button></div>
+    <h3>Productions</h3>
+    <div class="prodRow">
+      <label>Stored productions<select id="prodList" size="7"></select></label>
+      <div class="prodButtons">
+        <button class="primary" id="prodLoad">Load</button>
+        <button class="ghost" id="prodDelete">Delete</button>
+        <button class="ghost" id="prodFolder" title="Open the folder with the production files, for example to copy them to another PC">Open folder</button>
+      </div>
+    </div>
+    <div class="prodRow">
+      <label>Save the current setup as<input id="prodName" maxlength="60" placeholder="name of the production" autocomplete="off"></label>
+      <div class="prodButtons"><button class="primary" id="prodSave">Save</button></div>
+    </div>
+    <div class="prodMsg" id="prodMsg"></div>
+    <p class="hint">A production holds all four send tiles (input, codec, bitrate, sound, host, port, stream ID, passphrase), the receiver, the SRT defaults and the preview rate. Loading stops all streams; press Start when ready.<br>
+      Every change is also kept automatically and comes back at the next program start.</p>
+    <h3>SRT defaults for the send tiles</h3>
+    <div class="formGrid three">
+      <label>Default listener IP<input id="defHost" placeholder="address of the listener" autocomplete="off"></label>
+      <label>Default port<input id="defPort" type="number" min="1" max="65535"></label>
+      <label>Default latency (ms)<input id="defLatency" type="number" min="20" max="8000" step="10"></label>
+    </div>
+    <div class="prodMsg" id="defMsg"></div>
+    <p class="hint">Saved when you leave a field or press Enter. In a send tile's settings, "Use default" takes all three over.</p>
+    <h3>Preview</h3>
+    <div class="formGrid">
+      <label>Preview pictures per second<select id="previewRate" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select></label>
+    </div>
+  </section>
+  </div>
+
+  <details class="card" id="probeCard">
+    <summary>Encoder check <span class="dim">at program start · 1280x720p50 test picture · frame budget 20 ms · one encoder at a time, without scaling</span></summary>
+    <table class="probe-table" id="probeTable"></table>
+  </details>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle">Settings</h2>
+    <div class="formGrid" id="sendFields">
+      <label>Name<input name="name" maxlength="40"></label>
+      <label>Input<select name="source" id="srcSelect"></select></label>
+      <label>Codec<select name="codec"><option value="h264">H.264</option><option value="hevc">H.265</option></select></label>
+      <label>Encoder<select name="backend"><option value="auto">Auto (NVIDIA, Intel, software)</option><option value="nvidia">NVIDIA NVENC</option><option value="intel">Intel Quick Sync</option><option value="software">Software</option></select></label>
+      <label>NVENC preset (NVIDIA only)<select name="preset"><option value="p1">p1 · fastest</option><option value="p2">p2</option><option value="p3">p3</option><option value="p4">p4 · standard</option><option value="p5">p5</option><option value="p6">p6</option><option value="p7">p7 · best picture, slowest</option></select></label>
+      <label>Resolution<select name="resolution"><option value="0">As input</option><option value="1080">1080</option><option value="720">720</option><option value="540">540</option><option value="360">360</option></select></label>
+      <label>Video bitrate (kbit/s)<input name="kbps" type="number" min="300" max="50000" step="100"></label>
+      <label class="check"><input name="cbr" type="checkbox">CBR: constant stream, also with a black picture</label>
+      <label>Audio<select name="sound" id="soundSelect"></select></label>
+      <label>Audio bitrate per stereo track<select name="akbps"><option value="128">128 kbit/s</option><option value="192">192 kbit/s</option><option value="256">256 kbit/s</option></select></label>
+    </div>
+    <div class="formGrid" id="recvFields" hidden>
+      <label>Name<input name="rname" maxlength="40"></label>
+      <label>Decoder<select name="decoder"><option value="auto">Auto (NVIDIA, D3D11, Intel, software)</option><option value="nvidia">NVIDIA NVDEC</option><option value="d3d11">Direct3D 11</option><option value="intel">Intel Quick Sync</option><option value="software">Software</option></select></label>
+      <label>Output<select name="output" id="outSelect"></select></label>
+      <label>OMT name<input name="omt_name" maxlength="60"></label>
+    </div>
+    <h3>SRT (caller)</h3>
+    <div class="formGrid">
+      <label>Host<input name="host" placeholder="listener address"></label>
+      <div class="portRow">
+        <label>Port<input name="port" type="number" min="1" max="65535"></label>
+        <button type="button" class="ghost" id="useDefault">Use default</button>
+      </div>
+      <label>Stream ID<input name="streamid"></label>
+      <label>Passphrase<input name="passphrase" type="password" placeholder="empty = none" autocomplete="off"></label>
+      <label>Latency (ms)<input name="latency" type="number" min="20" max="8000" step="10"></label>
+    </div>
+    <div class="dlgFoot">
+      <span class="err" id="dlgErr"></span>
+      <button type="button" id="dlgCancel" class="ghost">Cancel</button>
+      <button id="dlgSave" value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="helpDlg">
+  <div class="helpHead"><h2>Help <span class="dim small">fastvideo SRT streamer</span></h2><button type="button" class="ghost" id="helpClose">Close</button></div>
+  <div class="helpBody" id="helpBody">Loading…</div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

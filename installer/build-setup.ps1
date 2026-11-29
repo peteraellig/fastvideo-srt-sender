@@ -1,0 +1,73 @@
+# Builds the program and the setup dist\fastvideo-SRT-streamer-Setup-<version>.exe (+ .sha256).
+# The version comes from the VERSION file. Close the development copy first (its files in bin are rebuilt).
+param([string]$VisualStudio = 'C:\Program Files\Microsoft Visual Studio\18\Community')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$iscc = 'C:\Program Files\Inno Setup 7\ISCC.exe'
+if (-not (Test-Path $iscc)) { $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
+if (-not (Test-Path $iscc)) { throw 'Inno Setup (ISCC.exe) not found' }
+$running = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $root 'bin'), [StringComparison]::OrdinalIgnoreCase) }
+if ($running) { throw 'Close fastvideo SRT streamer (the copy in bin) first.' }
+
+# Every setup gets its own version (Peter's rule): if a setup with this version was built already,
+# the last number goes up by one first.
+$versionFile = Join-Path $root 'VERSION'
+$version = ([IO.File]::ReadAllText($versionFile)).Trim()
+if (Test-Path (Join-Path $root "dist\fastvideo-SRT-streamer-Setup-$version.exe")) {
+    $parts = $version.Split('.')
+    $parts[-1] = [string]([int]$parts[-1] + 1)
+    $new = $parts -join '.'
+    [IO.File]::WriteAllText($versionFile, "$new`n")
+    Write-Host "version $version -> $new"
+    $version = $new
+}
+
+& (Join-Path $root 'media\Build-Media.ps1') -VisualStudio $VisualStudio | Out-Host
+& (Join-Path $root 'build.ps1') | Out-Host
+
+# The payload is put together anew every time, from a fixed list: nothing else from bin gets in.
+$payload = Join-Path $PSScriptRoot 'payload'
+if (Test-Path $payload) { Remove-Item $payload -Recurse -Force }
+$licenses = Join-Path $payload 'licenses'
+New-Item -ItemType Directory -Force $licenses | Out-Null
+foreach ($f in 'fastvideo-streamer.exe', 'streamer-media.exe', 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
+        'swresample-6.dll', 'swscale-9.dll', 'libomt.dll', 'libvmx.dll') {
+    Copy-Item (Join-Path $root "bin\$f") $payload
+}
+# Visual C++ runtime next to the program (app-local), so the target PC needs no extra installer.
+$crt = Get-ChildItem "$VisualStudio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $crt) { throw 'Visual C++ runtime files not found' }
+foreach ($f in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item (Join-Path $crt.FullName $f) $payload }
+
+Copy-Item (Join-Path $root 'third_party\ffmpeg\LICENSE.txt') (Join-Path $licenses 'ffmpeg-LGPL.txt')
+Copy-Item (Join-Path $root 'third_party\omt\LICENSE.txt') (Join-Path $licenses 'omt-vmx-LICENSE.txt')
+$go = 'C:\Fastvideo_dev\work\go-runtime\go\bin\go.exe'
+if (-not (Test-Path $go)) { $go = 'go' }
+Push-Location $root
+try {
+    foreach ($module in 'github.com/datarhei/gosrt', 'github.com/jchv/go-webview2', 'github.com/jchv/go-winloader',
+            'github.com/benburkert/openpgp', 'golang.org/x/sys', 'golang.org/x/net') {
+        $dir = & $go list -m -f '{{.Dir}}' $module
+        $text = if ($dir) { Get-ChildItem $dir -File -Filter 'LICENSE*' | Select-Object -First 1 }
+        if ($text) { Copy-Item $text.FullName (Join-Path $licenses (($module -replace '[\\/]', '_') + '.txt')) }
+        elseif ($module -eq 'github.com/benburkert/openpgp') {
+            # A copy of golang.org/x/crypto/openpgp without its licence file: the files name the Go Authors and
+            # their BSD licence, which golang.org/x/sys carries word for word.
+            $bsd = Join-Path (& $go list -m -f '{{.Dir}}' golang.org/x/sys) 'LICENSE'
+            [IO.File]::WriteAllText((Join-Path $licenses 'github.com_benburkert_openpgp.txt'),
+                "github.com/benburkert/openpgp: source files (c) The Go Authors, BSD-style licence:`r`n`r`n" + [IO.File]::ReadAllText($bsd))
+        }
+        else { Write-Warning "no licence file found for $module" }
+    }
+} finally {
+    Pop-Location
+}
+
+& $iscc /Qp "/DMyAppVersion=$version" (Join-Path $PSScriptRoot 'fastvideo_srt_streamer.iss')
+if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+
+$name = "fastvideo-SRT-streamer-Setup-$version.exe"
+$setup = Join-Path $root "dist\$name"
+$hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n")   # no BOM
+Get-Item $setup | Select-Object Name, Length, LastWriteTime

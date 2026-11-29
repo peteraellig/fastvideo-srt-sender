@@ -1,0 +1,17 @@
+fastvideo SRT streamer is installed.
+
+The PC also needs:
+
+1. For encoding: an NVIDIA graphics card (NVENC) or Intel graphics (Quick Sync), with a current driver.
+   The check at program start shows which encoders work ("Encoder check" at the bottom).
+
+2. For SDI: Blackmagic Desktop Video (driver of the DeckLink card).
+
+3. NVIDIA ONLY, SET ONCE: NVIDIA Control Panel > Manage 3D settings > Global settings >
+   Power management mode > "Prefer maximum performance".
+   Without it the card clocks down and encoding takes longer.
+
+Settings:  %APPDATA%\FastVideoStreamer\config.json
+Log:       %LOCALAPPDATA%\FastVideoStreamer\fastvideo-streamer.log
+
+Licences of the libraries used: folder "licenses" in the program folder.

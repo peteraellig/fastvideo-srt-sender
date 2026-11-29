@@ -1,0 +1,17 @@
+﻿fastvideo SRT streamer ist installiert.
+
+Der PC braucht ausserdem:
+
+1. Zum Codieren: NVIDIA-Grafikkarte (NVENC) oder Intel-Grafik (Quick Sync), mit aktuellem Treiber.
+   Welche Encoder gehen, zeigt die Prüfung beim Programmstart (unten «Encoder check»).
+
+2. Für SDI ein: Blackmagic Desktop Video (Treiber für die DeckLink-Karte).
+
+3. NUR NVIDIA, EINMAL EINSTELLEN: NVIDIA-Systemsteuerung > 3D-Einstellungen verwalten >
+   Globale Einstellungen > Energieverwaltungsmodus > «Maximale Leistung bevorzugen».
+   Ohne diese Einstellung taktet die Grafikkarte herunter, und das Codieren dauert länger.
+
+Einstellungen:  %APPDATA%\FastVideoStreamer\config.json
+Log:            %LOCALAPPDATA%\FastVideoStreamer\fastvideo-streamer.log
+
+Lizenzen der verwendeten Bibliotheken: Unterordner «licenses» im Programmordner.

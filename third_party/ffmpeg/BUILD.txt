@@ -1,0 +1,14 @@
+FFmpeg n8.1.3-34-ga35157abb9-20261109 (win64-lgpl-shared-8.1)
+Source commit: a35157abb96167fd7308edc92b55408d5bb084b0
+BtbN autobuild-2026-11-09-12-42
+ffmpeg-n8.1.3-34-ga35157abb9-win64-lgpl-shared-8.1.zip
+Package SHA-256: 5e1b1ee3d9f85c2c2dedbe9db0036b9232f1f9bdd1a5e644fc7128e4bfcb6877
+
+--prefix=/ffbuild/prefix --pkg-config-flags=--static --pkg-config=pkg-config --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --enable-version3 --disable-debug --enable-shared --disable-static --disable-w32threads --enable-pthreads --enable-iconv --enable-zlib --enable-libxml2 --enable-libvmaf --enable-fontconfig --enable-libharfbuzz --enable-libfreetype --enable-libfribidi --enable-lcms2 --enable-vulkan --enable-libshaderc --enable-libdav1d --enable-libvorbis --enable-librav1e --enable-librsvg --disable-libxcb --disable-xlib --disable-libpulse --enable-gmp --enable-lzma --enable-liblcevc-dec --enable-opencl --enable-amf --enable-libaom --disable-avisynth --enable-chromaprint --disable-libdavs2 --disable-libdvdread --disable-libdvdnav --disable-libfdk-aac --enable-ffnvcodec --enable-cuda-llvm --disable-frei0r --enable-libgme --enable-libkvazaar --enable-libaribb24 --enable-libaribcaption --enable-libass --enable-libbluray --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-librist --enable-libssh --enable-libtheora --enable-libvpx --enable-libwebp --enable-libzmq --enable-lv2 --enable-libvpl --enable-openal --enable-liboapv --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenh264 --enable-libopenjpeg --enable-libopenmpt --disable-librubberband --enable-schannel --enable-sdl2 --enable-libsnappy --enable-libsoxr --enable-libsrt --enable-libsvtav1 --enable-libtwolame --enable-libuavs3d --disable-libdrm --enable-vaapi --enable-vapoursynth --disable-libvidstab --enable-libvvenc --disable-whisper --disable-libx264 --disable-libx265 --disable-libxavs2 --disable-libxvid --enable-libzimg --disable-libzvbi --extra-cflags=-DLIBTWOLAME_STATIC --extra-cxxflags= --extra-libs=-lgomp --extra-ldflags=-pthread --extra-ldexeflags= --cc=x86_64-w64-mingw32-gcc --cxx=x86_64-w64-mingw32-g++ --ar=x86_64-w64-mingw32-gcc-ar --ranlib=x86_64-w64-mingw32-gcc-ranlib --nm=x86_64-w64-mingw32-gcc-nm --extra-version=20261109
+
+DLL SHA-256:
+363a28d74929a738de1f36949c98a0a618cb4015ff9bf129ac9d76b9a6e00ede  avcodec-62.dll
+d76b66320f1ae0960f50ba29ea81f3e3d14f767698c0bbabab3c3f9fa7b7f5c6  avformat-62.dll
+a5d8857812a26dc2a1e0f9fe15efb709f4521a996fd9d07030615926f518795f  avutil-60.dll
+e6ed709e9d72fb0c26e8d7319281276fa63106af478fb52785e5f9eb6d55592c  swresample-6.dll
+2bddf906ce3abf77a50000afc204c6df3dd5fe19cdcf9ab5d0b50c6ea5cb9877  swscale-9.dll
