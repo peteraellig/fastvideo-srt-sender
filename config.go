@@ -30,6 +30,7 @@ type TileConfig struct {
 	Port       int    `json:"port"`
 	StreamID   string `json:"streamid"`
 	Passphrase string `json:"passphrase"` // empty or 10..79 characters
+	KeyLen     int    `json:"keylen"`     // AES key length with a passphrase: 16, 24 or 32 bytes; 0 (older files) = 16
 	LatencyMs  int    `json:"latency"`
 }
 
@@ -42,6 +43,7 @@ type ReceiverConfig struct {
 	StreamID   string `json:"streamid"`
 	Passphrase string `json:"passphrase"`
 	LatencyMs  int    `json:"latency"`
+	KeyLen     int    `json:"keylen"` // the receiver calls too: AES key length with a passphrase, 16/24/32; 0 (older files) = 16
 	Decoder    string `json:"decoder"` // "auto", "nvidia", "d3d11", "intel", "software"
 	Output     string `json:"output"`  // "sdi:N", "omt", "hdmi:N"
 	OmtName    string `json:"omt_name"`
@@ -170,6 +172,13 @@ func (t *TileConfig) validate() error {
 	if t.AudioKbps != 128 && t.AudioKbps != 192 && t.AudioKbps != 256 {
 		return errors.New("the audio bitrate must be 128, 192 or 256 kbit/s per stereo track")
 	}
+	switch t.KeyLen {
+	case 0:
+		t.KeyLen = 16
+	case 16, 24, 32:
+	default:
+		return errors.New("the key length must be AES-128, AES-192 or AES-256")
+	}
 	return checkTarget(t.Host, t.Port, t.StreamID, t.Passphrase, t.LatencyMs)
 }
 
@@ -192,6 +201,13 @@ func (r *ReceiverConfig) validate() error {
 	}
 	if r.Output != "none" && !validSDI(r.Output) && r.Output != "omt" && !strings.HasPrefix(r.Output, "hdmi:") {
 		return errors.New("unknown output")
+	}
+	switch r.KeyLen {
+	case 0:
+		r.KeyLen = 16
+	case 16, 24, 32:
+	default:
+		return errors.New("the key length must be AES-128, AES-192 or AES-256")
 	}
 	return checkTarget(r.Host, r.Port, r.StreamID, r.Passphrase, r.LatencyMs)
 }

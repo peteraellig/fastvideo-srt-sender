@@ -232,7 +232,7 @@ function renderTile(i) {
     ['Pipeline', m && m.path ? `${m.path.toUpperCase()} · prep ${num(m.prepare_ms, 1)} ms` : '–'],
     ['NVENC preset', !t.encoder || t.encoder.endsWith('_nvenc') ? c.preset || 'p4' : '–'],
     ['Stream ID', c.streamid || '–'],
-    ['Latency', `${num(c.latency)} ms` + (state.has_passphrase[i] ? ' · 🔒' : '')],
+    ['Latency', `${num(c.latency)} ms` + (state.has_passphrase[i] ? ` · 🔒 AES-${(c.keylen || 16) * 8}` : '')],
     ['Connected', live ? duration(s.since) : '–'],
     ['Reconnects', s ? num(s.reconnects) : '–'],
     ['Sent', s ? bytes(s.bytes) : '–'],
@@ -422,11 +422,11 @@ function openDialog(which) {
     f.resolution.value = String(c.resolution); f.kbps.value = c.kbps; f.cbr.checked = c.cbr !== false; f.sound.value = c.sound; f.akbps.value = String(c.akbps || 192);
   }
   const use = $('#useDefault');
-  use.hidden = recv;
   use.title = state.default_host ? `Host ${state.default_host}, port ${state.default_port}, latency ${state.default_latency} ms (from General setup)` : 'No default listener IP is set yet (General setup)';
   f.host.value = c.host; f.port.value = c.port; f.streamid.value = c.streamid; f.latency.value = c.latency;
   f.passphrase.value = ''; f.passphrase.placeholder = hasPass ? 'stored (leave empty to keep)' : 'empty = none';
   f.passphrase.dataset.had = hasPass ? '1' : '';
+  f.keylen.value = String(c.keylen || 16);
   $('#dlg').showModal();
 }
 // Takes the default SRT target into the fields; Save keeps it.
@@ -447,10 +447,10 @@ $('#dlgSave').onclick = async ev => {
   const srt = { host: f.host.value.trim(), port: Number(f.port.value), streamid: f.streamid.value.trim(), passphrase: f.passphrase.value, latency: Number(f.latency.value), keep_passphrase: keep };
   try {
     if (editing === 'recv') {
-      await api('PUT', '/api/receiver', { ...srt, name: f.rname.value, output: f.output.value, decoder: f.decoder.value, omt_name: f.omt_name.value });
+      await api('PUT', '/api/receiver', { ...srt, name: f.rname.value, output: f.output.value, decoder: f.decoder.value, omt_name: f.omt_name.value, keylen: Number(f.keylen.value) });
     } else {
       await api('PUT', `/api/tiles/${editing + 1}`, { ...srt, name: f.name.value, source: f.source.value, codec: f.codec.value, backend: f.backend.value, preset: f.preset.value,
-        resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, sound: f.sound.value, akbps: Number(f.akbps.value) });
+        resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
     }
     $('#dlg').close();
     refresh();

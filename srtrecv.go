@@ -77,6 +77,9 @@ func (r *Receiver) loop() {
 		c := srt.DefaultConfig()
 		c.StreamId = r.cfg.StreamID
 		c.Passphrase = r.cfg.Passphrase
+		if r.cfg.Passphrase != "" && (r.cfg.KeyLen == 24 || r.cfg.KeyLen == 32) {
+			c.PBKeylen = r.cfg.KeyLen // the caller sets the key length, the listener takes it over
+		}
 		lat := time.Duration(r.cfg.LatencyMs) * time.Millisecond
 		c.ReceiverLatency, c.PeerLatency = lat, lat
 		conn, err := srt.Dial("srt", targetAddr(r.cfg.Host, r.cfg.Port), c)

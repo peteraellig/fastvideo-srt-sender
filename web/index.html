@@ -12,7 +12,7 @@
   <div class="topLeft">
     <div class="probe" id="probeLine">Checking encoders…</div>
   </div>
-  <img class="titleLogo" src="title.png" alt="fastvideo SRT streamer">
+  <img class="titleLogo" src="title.png" alt="fastvideo SRT sender">
   <div class="topRight"><div class="credit" id="credit">Peter Aellig</div><div id="clock">–</div></div>
 </header>
 <main>
@@ -112,6 +112,7 @@
       </div>
       <label>Stream ID<input name="streamid"></label>
       <label>Passphrase<input name="passphrase" type="password" placeholder="empty = none" autocomplete="off"></label>
+      <label id="keyLenRow" title="Only used with a passphrase. The caller sets it; the listener (SRT Bridge, receiver) takes it over.">Key length (with passphrase)<select name="keylen"><option value="16">AES-128 (standard)</option><option value="24">AES-192</option><option value="32">AES-256</option></select></label>
       <label>Latency (ms)<input name="latency" type="number" min="20" max="8000" step="10"></label>
     </div>
     <div class="dlgFoot">

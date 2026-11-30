@@ -91,7 +91,7 @@
         <dt>Audio</dt><dd>all 8 or all 16 channels (one stereo track per two channels), one pair, one channel on left and right, or none. The receiver has to support the number of channels; many programs take 8.</dd>
         <dt>Audio bitrate</dt><dd>for each stereo track: 128, 192 or 256 kbit/s.</dd>
         <dt>Interlaced</dt><dd>A 1080i input sent at full size stays interlaced and is marked as such. The FastVideo receiver recognises H.264 and H.265; for other receivers use H.264. At a smaller size only the first field is sent, as progressive pictures.</dd>
-        <dt>SRT</dt><dd>host, port, stream ID, passphrase (empty, or 10 to 79 characters) and latency. A higher latency gives SRT more time to repair lost packets.</dd>
+        <dt>SRT</dt><dd>host, port, stream ID, passphrase (empty, or 10 to 79 characters), key length and latency. The <b>key length</b> (AES-128, standard, AES-192 or AES-256) is only used with a passphrase; SRT lets the caller choose it, the listener (SRT Bridge, fastvideo receiver) takes it from the handshake, so it is set only here. A higher latency gives SRT more time to repair lost packets.</dd>
         <dt>Use default</dt><dd>puts the default listener IP, port and latency from General setup into Host, Port and Latency; Save keeps them. A later change of the defaults does not change the tile. Without a default listener IP only port and latency are taken over.</dd>
         <dt>Save</dt><dd>Save or the Enter key keeps the changes; Cancel throws them away.</dd>
       </dl>

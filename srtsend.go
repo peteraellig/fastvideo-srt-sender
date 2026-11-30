@@ -100,6 +100,10 @@ func (s *Sender) loop() {
 		c := srt.DefaultConfig()
 		c.StreamId = s.cfg.StreamID
 		c.Passphrase = s.cfg.Passphrase
+		// The caller decides the key length; a listener (SRT Bridge, receiver) takes it from the handshake.
+		if s.cfg.Passphrase != "" && (s.cfg.KeyLen == 24 || s.cfg.KeyLen == 32) {
+			c.PBKeylen = s.cfg.KeyLen
+		}
 		lat := time.Duration(s.cfg.LatencyMs) * time.Millisecond
 		c.ReceiverLatency, c.PeerLatency = lat, lat
 		conn, err := srt.Dial("srt", targetAddr(s.cfg.Host, s.cfg.Port), c)

@@ -238,7 +238,7 @@ func (e *Engine) applyLocked() {
 		t := e.cfg.Tiles[i]
 		run := t.On && e.tileErr[i] == ""
 		s := e.senders[i]
-		if s != nil && (!run || s.cfg.Host != t.Host || s.cfg.Port != t.Port || s.cfg.StreamID != t.StreamID || s.cfg.Passphrase != t.Passphrase || s.cfg.LatencyMs != t.LatencyMs || s.cfg.CBR != t.CBR || transportRate(s.cfg) != transportRate(t)) {
+		if s != nil && (!run || s.cfg.Host != t.Host || s.cfg.Port != t.Port || s.cfg.StreamID != t.StreamID || s.cfg.Passphrase != t.Passphrase || s.cfg.KeyLen != t.KeyLen || s.cfg.LatencyMs != t.LatencyMs || s.cfg.CBR != t.CBR || transportRate(s.cfg) != transportRate(t)) {
 			s.stop()
 			e.senders[i] = nil
 		}
