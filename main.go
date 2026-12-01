@@ -26,12 +26,10 @@ func main() {
 	}
 
 	if *logPath != "-" {
-		if st, err := os.Stat(*logPath); err == nil && st.Size() > 5<<20 {
-			os.Remove(*logPath + ".old")
-			os.Rename(*logPath, *logPath+".old")
-		}
-		if f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
-			log.SetOutput(f)
+		// size, repeats and age of the log stay within limits (logfile.go)
+		if lf, err := openLogFile(*logPath); err == nil {
+			log.SetOutput(lf)
+			defer lf.Close()
 		}
 	}
 	log.Printf("FastVideo Sender %s starting", version)

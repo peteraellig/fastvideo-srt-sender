@@ -44,6 +44,13 @@ public:
             if(left<=0)return nullptr;
             OMTMediaFrame* f=omt_receive(handle,static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),left);
             if(!f)return nullptr;
+#ifdef FVS_TEST_CLOCK_JUMP
+            // Test build only: FVS_JUMP=after_s:back_s:a|av sets the source clock back like vMix did on 2026-12-01.
+            {static const auto start=std::chrono::steady_clock::now();static double after=-1,back=0;static bool video=false;
+             if(after<0){after=1e9;if(const char* e=std::getenv("FVS_JUMP")){double a=0,b=0;char w[4]{};if(std::sscanf(e,"%lf:%lf:%3s",&a,&b,w)>=2){after=a;back=b;video=std::string(w)=="av";}}}
+             if(std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()>after&&(f->Type==OMTFrameType_Audio||video))
+                 f->Timestamp-=int64_t(back*1e7);}
+#endif
             if(f->Type==OMTFrameType_Video){
                 if(f->Codec!=OMTCodec_UYVY||!f->Data||f->Width<16||f->Height<16||f->Stride<f->Width*2||f->FrameRateN<=0||f->FrameRateD<=0){
                     if(!warnedVideo){warnedVideo=true;std::cerr<<"OMT_INPUT unusable picture codec="<<f->Codec<<" "<<f->Width<<"x"<<f->Height<<"\n";}

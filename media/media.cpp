@@ -182,8 +182,8 @@ class TileWorker {
     std::unique_ptr<TsMux> mux;std::atomic<int> outW{0},outH{0};bool fieldMode=false;
     std::unique_ptr<gpu::Scaler> scaler;bool gpuBroken=false; // GPU path (NVENC); broken = it failed once, stay on the CPU
     std::atomic<bool> ready{false}; // encoder open: from now on a skipped picture counts as dropped
-    int64_t lastPts=INT64_MIN;
-    int64_t audioPts=AV_NOPTS_VALUE,audioNextTs=0;
+    int64_t lastPts=INT64_MIN,videoShift=0; // videoShift: frames added to the source clock since it jumped back
+    int64_t audioPts=AV_NOPTS_VALUE,audioNextTs=0,audioShift=0; // in samples on the stream's time line
 public:
     std::atomic<uint64_t> frames{0},dropped{0},bytes{0},encodeUs{0},prepareUs{0},encodeCount{0};
     std::atomic<bool> onGpu{false};
@@ -203,7 +203,7 @@ public:
     std::string outName()const{int w=outW,h=outH;return w?std::to_string(w)+"x"+std::to_string(h):"";}
 private:
     void setError(const std::string& e){std::lock_guard l(errMutex);if(error!=e)LOG("TILE_ERROR ch="<<cfg.ch<<" "<<e);error=e;}
-    void closeAll(){ready=false;mux.reset();if(venc)avcodec_free_context(&venc);for(auto& t:sound){avcodec_free_context(&t.enc);av_frame_free(&t.frame);}sound.clear();interlaceMark.reset();cpuScaler.reset();cpuSameSize=false;scaler.reset();onGpu=false;av_frame_free(&vf);key={};outW=outH=0;lastPts=INT64_MIN;audioPts=AV_NOPTS_VALUE;}
+    void closeAll(){ready=false;mux.reset();if(venc)avcodec_free_context(&venc);for(auto& t:sound){avcodec_free_context(&t.enc);av_frame_free(&t.frame);}sound.clear();interlaceMark.reset();cpuScaler.reset();cpuSameSize=false;scaler.reset();onGpu=false;av_frame_free(&vf);key={};outW=outH=0;lastPts=INT64_MIN;videoShift=0;audioPts=AV_NOPTS_VALUE;audioShift=0;}
     void run(){
         for(;;){Shared p;{std::unique_lock l(m);cv.wait(l,[this]{return stop||!q.empty();});if(stop)return;p=std::move(q.front());q.pop_front();}
             try{if(p->frame.Type==OMTFrameType_Video)video(*p);else audio(*p);}
@@ -266,7 +266,11 @@ private:
         auto& f=p.frame;Key k{f.Width,f.Height,f.FrameRateN,f.FrameRateD,bool(f.Flags&OMTVideoFlags_Interlaced)};
         if(!venc||!(k==key))open(f);
         auto t0=std::chrono::steady_clock::now();
-        int64_t pts=(int64_t)std::llround(double(f.Timestamp)*f.FrameRateN/(double(f.FrameRateD)*1e7));if(pts<=lastPts)pts=lastPts+1;lastPts=pts;
+        // A source may set its clock back (vMix did on 2026-12-01 when a source was switched, on all outputs at once).
+        // Then the time line goes on from the last picture; a small step back only moves this one picture as before.
+        const int64_t src=(int64_t)std::llround(double(f.Timestamp)*f.FrameRateN/(double(f.FrameRateD)*1e7));int64_t pts=src+videoShift;
+        if(lastPts!=INT64_MIN&&pts<=lastPts){if(lastPts-pts>int64_t(f.FrameRateN/f.FrameRateD))videoShift=lastPts+1-src;pts=lastPts+1;}
+        lastPts=pts;
         std::unique_ptr<AVFrame,void(*)(AVFrame*)> hwFrame(nullptr,[](AVFrame* x){av_frame_free(&x);});
         AVFrame* picture=vf;
         if(scaler){
@@ -290,9 +294,14 @@ private:
     void audio(const InputPacket& p){
         if(sound.empty()||!mux)return; // no video yet: nothing to sync to
         auto& f=p.frame;int n=f.SamplesPerChannel,channels=f.Channels;if(n<=0)return;
-        int64_t ts=int64_t(std::llround(double(f.Timestamp)*48000/1e7));
-        // Start, or a gap/jump of more than 100 ms: restart the audio clock at this packet.
-        if(audioPts==AV_NOPTS_VALUE||std::llabs(ts-audioNextTs)>4800){for(auto& t:sound){t.left.clear();t.right.clear();}audioPts=ts;}
+        int64_t ts=int64_t(std::llround(double(f.Timestamp)*48000/1e7))+audioShift;
+        // Start, or a gap/jump of more than 100 ms: restart the audio clock at this packet. A jump back (the source set
+        // its clock back, see video()) goes on where the stream stands: the muxer refuses every sound packet with an
+        // earlier time, until the source clock is back where it was – on 2026-12-01 that took 8.5 minutes.
+        if(audioPts==AV_NOPTS_VALUE||std::llabs(ts-audioNextTs)>4800){
+            for(auto& t:sound){t.left.clear();t.right.clear();}
+            if(audioPts!=AV_NOPTS_VALUE&&ts<audioNextTs){audioShift+=audioNextTs-ts;ts=audioNextTs;}
+            audioPts=ts;}
         audioNextTs=ts+n;
         const float* data=p.audio.data();
         // A channel the input does not have stays silent.
@@ -476,11 +485,15 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
 // The controller (Go) is the SRT caller and pipes the TS bytes in.
 #include "audio_join.h"
 #include "receive_out.h"
+static std::atomic<uint64_t> stdinBytes{0};
 static int stdinRead(void*,uint8_t* buf,int size){
     DWORD n=0;HANDLE h=GetStdHandle(STD_INPUT_HANDLE);
     if(!ReadFile(h,buf,DWORD(size),&n,nullptr)||n==0)return AVERROR_EOF;
-    return int(n);
+    stdinBytes+=n;return int(n);
 }
+// The controller closed the stream before any data came (receiver stopped or changed while it waited for a caller):
+// a normal end. FFmpeg calls an empty stream "invalid data", which filled the logs with false errors.
+struct EndedWithoutData:std::runtime_error{EndedWithoutData():std::runtime_error("stopped before any data arrived"){}};
 static AVHWDeviceType hwType(const std::string& n){
     if(n=="cuda")return AV_HWDEVICE_TYPE_CUDA;if(n=="d3d11va")return AV_HWDEVICE_TYPE_D3D11VA;if(n=="qsv")return AV_HWDEVICE_TYPE_QSV;return AV_HWDEVICE_TYPE_NONE;
 }
@@ -543,7 +556,7 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
         AVFormatContext* fmt=avformat_alloc_context();fmt->pb=avio_alloc_context((uint8_t*)av_malloc(bufSize),bufSize,0,nullptr,&stdinRead,nullptr,nullptr);fmt->flags|=AVFMT_FLAG_CUSTOM_IO;
         AVDictionary* o=nullptr;av_dict_set(&o,"probesize","2000000",0);av_dict_set(&o,"analyzeduration","1500000",0);
         int r=avformat_open_input(&fmt,"",nullptr,&o);av_dict_free(&o);
-        if(r<0){if(!running||r==AVERROR_EOF)throw std::runtime_error("no data");throw std::runtime_error("not an MPEG-TS stream: "+averr(r));}
+        if(r<0){if(!running||r==AVERROR_EOF||stdinBytes==0)throw EndedWithoutData();throw std::runtime_error("not an MPEG-TS stream: "+averr(r));}
         if(avformat_find_stream_info(fmt,nullptr)<0)throw std::runtime_error("no streams found in the data");
         int vi=av_find_best_stream(fmt,AVMEDIA_TYPE_VIDEO,-1,-1,nullptr,0),ai=av_find_best_stream(fmt,AVMEDIA_TYPE_AUDIO,-1,-1,nullptr,0);
         if(vi<0)throw std::runtime_error("the stream has no video");
@@ -588,13 +601,14 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
             return false;};
         if(!openNext())throw std::runtime_error("no decoder opens: "+derr);
         AVPacket* pkt=av_packet_alloc();AVFrame *fr1=av_frame_alloc(),*sw=av_frame_alloc();
-        bool gotFrame=false;int badPackets=0,silentPackets=0;bool markedInterlaced=false;
+        bool gotFrame=false;int badPackets=0,silentPackets=0;bool markedInterlaced=false;int joinRefused=0;
         // The sender may change what it sends while the connection stays (other sound choice, other codec). The
         // stream was analysed once, so a change means: end, and the controller starts a fresh process.
         auto layout=[&]{std::string x;for(unsigned i=0;i<fmt->nb_streams;++i){auto q=fmt->streams[i]->codecpar;
             if(q->codec_type==AVMEDIA_TYPE_VIDEO||q->codec_type==AVMEDIA_TYPE_AUDIO)x+=std::to_string(i)+":"+std::to_string(int(q->codec_id))+";";}return x;};
         const std::string startLayout=layout();const AVCodecID startCodec=vs->codecpar->codec_id;
         std::vector<int64_t> trackSeen(fmt->nb_streams,nowMs());int64_t layoutChecked=nowMs(),videoSeen=nowMs();
+        bool audioKnown;{std::lock_guard l(tm);audioKnown=!audioName.empty();}std::vector<int> adtsChannels(fmt->nb_streams,0);int adtsRate=0;
         while(running){
             r=av_read_frame(fmt,pkt);if(r<0)break;
             {const int64_t now=nowMs();
@@ -608,12 +622,24 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
                  if(now-videoSeen<500)for(unsigned i=0;i<fmt->nb_streams&&i<trackSeen.size();++i)if(fmt->streams[i]->codecpar->codec_type==AVMEDIA_TYPE_AUDIO&&now-trackSeen[i]>4000){av_packet_unref(pkt);throw std::runtime_error("a sound track ended: reading the stream anew");}
              }}
             if(pkt->stream_index!=vi){
+                // Started during a pause in the sound (e.g. the sender's sound was gone): the analysis found no sound
+                // details and the tile showed no sound for good, although it is decoded once it comes. The ADTS head
+                // of the first packets tells rate and channels.
+                if(!audioKnown&&size_t(pkt->stream_index)<adtsChannels.size()&&pkt->size>=7&&pkt->data[0]==0xFF&&(pkt->data[1]&0xF6)==0xF0){
+                    static const int rates[13]={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350};
+                    const int sfi=(pkt->data[2]>>2)&15,ch=((pkt->data[2]&1)<<2)|(pkt->data[3]>>6);
+                    if(sfi<13&&ch>0){adtsChannels[size_t(pkt->stream_index)]=ch;adtsRate=rates[sfi];
+                        int tracks=0,seen=0,total=0;for(unsigned i=0;i<fmt->nb_streams&&i<adtsChannels.size();++i)if(fmt->streams[i]->codecpar->codec_type==AVMEDIA_TYPE_AUDIO&&fmt->streams[i]->codecpar->codec_id==AV_CODEC_ID_AAC){++tracks;if(adtsChannels[i]){++seen;total+=adtsChannels[i];}}
+                        if(tracks>0&&seen==tracks){audioKnown=true;std::lock_guard l(tm);audioName="aac "+std::to_string(total)+"ch "+std::to_string(adtsRate)+(tracks>1?" ("+std::to_string(tracks)+" tracks)":"");}}}
                 for(size_t t=0;t<audioStreams.size();++t)if(pkt->stream_index==audioStreams[t])audioPacket(t,pkt);
                 av_packet_unref(pkt);continue;}
             int s=avcodec_send_packet(dec,pkt);av_packet_unref(pkt);
-            if(s<0&&s!=AVERROR(EAGAIN)){++errors;++badPackets;}
+            // Joined in the middle of a picture group: until the next key frame the decoder has no SPS/PPS and refuses
+            // packets as invalid data. Those counted as decoder failures and moved a working hardware decoder to the next
+            // candidate (2026-12-01: cuda -> d3d11va -> qsv -> restart). Before the first picture they count 1/15 now.
+            if(s<0&&s!=AVERROR(EAGAIN)){++errors;if(gotFrame||s!=AVERROR_INVALIDDATA||++joinRefused%15==0)++badPackets;}
             // A hardware decoder that never delivers a picture: move on to the next candidate.
-            if(!gotFrame&&(badPackets>=5||++silentPackets>=200)){badPackets=silentPackets=0;if(!openNext())throw std::runtime_error("no decoder produces pictures: "+derr);continue;}
+            if(!gotFrame&&(badPackets>=5||++silentPackets>=200)){badPackets=silentPackets=joinRefused=0;if(!openNext())throw std::runtime_error("no decoder produces pictures: "+derr);continue;}
             while(avcodec_receive_frame(dec,fr1)>=0){
                 gotFrame=true;++frames;lastFrameMs=nowMs();w=fr1->width;h=fr1->height;
                 // Interlaced: as the stream says (H.264 picture timing), or by the marker of a FastVideo sender.
@@ -651,7 +677,8 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
         }
         av_packet_free(&pkt);av_frame_free(&fr1);av_frame_free(&sw);if(dec)avcodec_free_context(&dec);
         av_frame_free(&audioFrame);for(auto& c:audioDec)avcodec_free_context(&c);if(outSws)sws_freeContext(outSws);
-    }catch(const std::exception& e){LOG("ERROR "<<e.what());result=1;}
+    }catch(const EndedWithoutData& e){LOG("ENDED "<<e.what());}
+    catch(const std::exception& e){LOG("ERROR "<<e.what());result=1;}
     running=false;status.join();
     if(jsws)sws_freeContext(jsws);av_frame_free(&jf);avcodec_free_context(&jc);av_packet_free(&jp);
     return result;
