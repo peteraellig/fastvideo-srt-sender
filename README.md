@@ -1,6 +1,6 @@
 # fastvideo SRT sender 0.1.24
 
-Windows SRT streaming encoder for up to four SDI send streams and one SDI receive (return)
+Windows SRT streaming encoder for up to four SDI or OMT send streams and one SDI or OMT receive (return)
 
 Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.
 
