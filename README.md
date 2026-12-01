@@ -4,7 +4,7 @@ Windows SRT streaming encoder for up to four SDI send streams and one SDI receiv
 
 Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.
 
-![Main window of fastvideo SRT sender](logo/main.png)
+![Main window of fastvideo SRT sender](logo/sender.png)
 
 ## Install and start your first stream
 
