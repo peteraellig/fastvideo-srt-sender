@@ -1,4 +1,4 @@
-# fastvideo SRT sender
+# fastvideo SRT sender 0.1.24
 
 Windows SRT streaming encoder for up to four SDI send streams and one SDI receive (return)
 
