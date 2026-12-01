@@ -23,12 +23,12 @@ import (
 
 // The C++ media process sits next to this program (bin\ in the development copy).
 func mediaExe() string {
-	for _, p := range []string{filepath.Join(exeDir(), "streamer-media.exe"), filepath.Join(exeDir(), "bin", "streamer-media.exe")} {
+	for _, p := range []string{filepath.Join(exeDir(), "sender-media.exe"), filepath.Join(exeDir(), "bin", "sender-media.exe")} {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
-	return filepath.Join(exeDir(), "streamer-media.exe")
+	return filepath.Join(exeDir(), "sender-media.exe")
 }
 
 func exeDir() string {

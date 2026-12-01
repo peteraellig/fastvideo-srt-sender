@@ -14,24 +14,25 @@ import (
 
 // TileConfig is one sending tile: which input, which quality, where to.
 type TileConfig struct {
-	On         bool   `json:"on"`         // tile sends (the operator pressed Start)
-	Name       string `json:"name"`       // free label shown on the tile
-	Source     string `json:"source"`     // "sdi:1" .. "sdi:8" or "test"
-	Codec      string `json:"codec"`      // "h264" or "hevc"
-	Backend    string `json:"backend"`    // "auto", "nvidia", "intel", "software"
-	Preset     string `json:"preset"`     // NVENC only: "p1" (fastest) .. "p7" (best picture); empty = p4
-	Resolution int    `json:"resolution"` // output height: 0 = as the input, 1080, 720, 540, 360
-	Kbps       int    `json:"kbps"`       // video bitrate
-	CBR        bool   `json:"cbr"`        // constant stream: encoder CBR and the transport stream padded to a fixed rate (default)
-	Sound      string `json:"sound"`      // "none", "pair1".."pair4", "mono1".."mono8" (one channel left and right), "all8", "all16"
-	AudioKbps  int    `json:"akbps"`      // AAC bitrate of each stereo track
-	Audio      int    `json:"audio,omitempty"` // older configurations: pair 1..4, 0 = none
-	Host       string `json:"host"`       // SRT listener (caller mode)
-	Port       int    `json:"port"`
-	StreamID   string `json:"streamid"`
-	Passphrase string `json:"passphrase"` // empty or 10..79 characters
-	KeyLen     int    `json:"keylen"`     // AES key length with a passphrase: 16, 24 or 32 bytes; 0 (older files) = 16
-	LatencyMs  int    `json:"latency"`
+	On         bool      `json:"on"`              // tile sends (the operator pressed Start)
+	Name       string    `json:"name"`            // free label shown on the tile
+	Source     string    `json:"source"`          // "chart" (test chart), "omt:HOST (name)" or "sdi:1" .. "sdi:8"
+	Chart      ChartText `json:"chart"`           // what the test chart of this tile shows
+	Codec      string    `json:"codec"`           // "h264" or "hevc"
+	Backend    string    `json:"backend"`         // "auto", "nvidia", "intel", "software"
+	Preset     string    `json:"preset"`          // NVENC only: "p1" (fastest) .. "p7" (best picture); empty = p4
+	Resolution int       `json:"resolution"`      // output height: 0 = as the input, 1080, 720, 540, 360
+	Kbps       int       `json:"kbps"`            // video bitrate
+	CBR        bool      `json:"cbr"`             // constant stream: encoder CBR and the transport stream padded to a fixed rate (default)
+	Sound      string    `json:"sound"`           // "none", "pair1".."pair4", "mono1".."mono8" (one channel left and right), "all8", "all16"
+	AudioKbps  int       `json:"akbps"`           // AAC bitrate of each stereo track
+	Audio      int       `json:"audio,omitempty"` // older configurations: pair 1..4, 0 = none
+	Host       string    `json:"host"`            // SRT listener (caller mode)
+	Port       int       `json:"port"`
+	StreamID   string    `json:"streamid"`
+	Passphrase string    `json:"passphrase"` // empty or 10..79 characters
+	KeyLen     int       `json:"keylen"`     // AES key length with a passphrase: 16, 24 or 32 bytes; 0 (older files) = 16
+	LatencyMs  int       `json:"latency"`
 }
 
 // ReceiverConfig is the receiving tile (caller as well). The media side follows in the next stage.
@@ -43,7 +44,7 @@ type ReceiverConfig struct {
 	StreamID   string `json:"streamid"`
 	Passphrase string `json:"passphrase"`
 	LatencyMs  int    `json:"latency"`
-	KeyLen     int    `json:"keylen"` // the receiver calls too: AES key length with a passphrase, 16/24/32; 0 (older files) = 16
+	KeyLen     int    `json:"keylen"`  // the receiver calls too: AES key length with a passphrase, 16/24/32; 0 (older files) = 16
 	Decoder    string `json:"decoder"` // "auto", "nvidia", "d3d11", "intel", "software"
 	Output     string `json:"output"`  // "sdi:N", "omt", "hdmi:N"
 	OmtName    string `json:"omt_name"`
@@ -52,23 +53,29 @@ type ReceiverConfig struct {
 type Config struct {
 	WebAddr string `json:"web_addr"`
 	// Default SRT target of the send tiles: "Use default" in a tile's settings takes these over.
-	DefaultHost string        `json:"default_host"`
-	DefaultPort int           `json:"default_port"`
-	DefaultLatency int        `json:"default_latency"` // SRT latency in ms
-	PreviewFPS float64        `json:"preview_fps"` // preview pictures per second, 0 = off
-	Production string         `json:"production"`  // name of the production last saved or loaded
-	Tiles    [4]TileConfig  `json:"tiles"`
-	Receiver ReceiverConfig `json:"receiver"`
+	DefaultHost    string         `json:"default_host"`
+	DefaultPort    int            `json:"default_port"`
+	DefaultLatency int            `json:"default_latency"`      // SRT latency in ms
+	PreviewFPS     float64        `json:"preview_fps"`          // preview pictures per second, 0 = off
+	ChartFormat    string         `json:"chart_format"`         // test chart of all tiles: "1080i50", "1080p50", "1080i59.94" ...
+	ChartNoSpeech  bool           `json:"chart_no_speech"`      // test chart without the spoken announcement (tone only)
+	ChartSets      []ChartSet     `json:"chart_sets,omitempty"` // saved test chart texts
+	Production     string         `json:"production"`           // name of the production last saved or loaded
+	Tiles          [4]TileConfig  `json:"tiles"`
+	Receiver       ReceiverConfig `json:"receiver"`
 }
 
+// defaultWebAddr: streamer 8890, receiver 8891, sender 8892, so all three run on one PC.
+const defaultWebAddr = "127.0.0.1:8892"
+
 func defaultConfig() Config {
-	c := Config{WebAddr: "127.0.0.1:8890", PreviewFPS: 25, DefaultPort: 9001, DefaultLatency: 120}
+	c := Config{WebAddr: defaultWebAddr, PreviewFPS: 25, DefaultPort: 9001, DefaultLatency: 120, ChartFormat: defaultChartFormat}
 	for i := range c.Tiles {
-		c.Tiles[i] = TileConfig{CBR: true, AudioKbps: 192, Name: fmt.Sprintf("Send %d", i+1), Source: "sdi:1", Codec: "h264", Backend: "auto",
+		c.Tiles[i] = TileConfig{CBR: true, AudioKbps: 192, Name: fmt.Sprintf("Send %d", i+1), Source: "sdi:1", Chart: defaultChartText(i), Codec: "h264", Backend: "auto",
 			Resolution: 0, Kbps: []int{8000, 4000, 2500, 1200}[i], Audio: 1,
 			Port: 9001, StreamID: fmt.Sprintf("send%d", i+1), LatencyMs: 200}
 	}
-	c.Receiver = ReceiverConfig{Name: "Receive", Port: 9001, StreamID: "recv1", LatencyMs: 200, Decoder: "auto", Output: "none", OmtName: "FastVideo Streamer"}
+	c.Receiver = ReceiverConfig{Name: "Receive", Port: 9001, StreamID: "recv1", LatencyMs: 200, Decoder: "auto", Output: "none", OmtName: "FastVideo Sender"}
 	return c
 }
 
@@ -142,8 +149,12 @@ func (t *TileConfig) validate() error {
 	if len(t.Name) > 40 {
 		return errors.New("the name is longer than 40 characters")
 	}
-	if t.Source != "test" && t.Source != "testi" && t.Source != "black" && !validSDI(t.Source) {
+	t.migrateSource()
+	if t.Source != "chart" && !validSDI(t.Source) && !validOMT(t.Source) {
 		return errors.New("unknown input")
+	}
+	if err := t.Chart.validate(); err != nil {
+		return err
 	}
 	if t.Codec != "h264" && t.Codec != "hevc" {
 		return errors.New("codec must be H.264 or H.265")
@@ -194,7 +205,7 @@ func (r *ReceiverConfig) validate() error {
 	}
 	r.OmtName = strings.TrimSpace(r.OmtName)
 	if r.OmtName == "" {
-		r.OmtName = "FastVideo Streamer"
+		r.OmtName = "FastVideo Sender"
 	}
 	if len(r.OmtName) > 60 || strings.IndexFunc(r.OmtName, func(c rune) bool { return c < 32 || c > 126 || c == '(' || c == ')' }) >= 0 {
 		return errors.New("the OMT name: up to 60 plain characters without brackets")
@@ -210,6 +221,15 @@ func (r *ReceiverConfig) validate() error {
 		return errors.New("the key length must be AES-128, AES-192 or AES-256")
 	}
 	return checkTarget(r.Host, r.Port, r.StreamID, r.Passphrase, r.LatencyMs)
+}
+
+// validOMT: "omt:" followed by an OMT address as the discovery lists it ("HOST (name)"), plain characters only.
+func validOMT(s string) bool {
+	a, ok := strings.CutPrefix(s, "omt:")
+	if !ok || strings.TrimSpace(a) == "" || len(a) > 200 {
+		return false
+	}
+	return strings.IndexFunc(a, func(c rune) bool { return c < 32 || c == 127 }) < 0
 }
 
 func validSDI(s string) bool {
@@ -297,6 +317,15 @@ func loadConfig(path string) (Config, error) {
 			}
 		}
 		c.Tiles[i].migrateSound()
+		c.Tiles[i].migrateSource()
+	}
+	if !chartFormats[c.ChartFormat] {
+		c.ChartFormat = defaultChartFormat
+	}
+	// up to 0.1.19 the sender took 8891, the port of the FastVideo receiver: then only one of them could run.
+	if c.WebAddr == "127.0.0.1:8891" {
+		c.WebAddr = defaultWebAddr
+		saveConfig(path, c)
 	}
 	return c, nil
 }

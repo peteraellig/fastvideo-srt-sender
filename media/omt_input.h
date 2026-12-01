@@ -1,0 +1,66 @@
+// OMT source as the input of send tiles ("omt:HOST (name)").
+// omt_receive delivers decoded UYVY pictures and 48 kHz planar float sound, the same frame shape the
+// SDI input produces, so the frame is handed on unchanged. The send loop copies it at once, before the
+// next omt_receive call makes the data invalid.
+// While the source is missing, read() returns nothing; the status line then shows "no signal" and the
+// library connects by itself as soon as the source appears again.
+#pragma once
+
+// Lists the OMT sources the discovery finds. The first call only starts the discovery, so it asks again
+// for up to `waitMs` and stops once the list stayed the same for half a second.
+static std::vector<std::string> omtSources(int waitMs){
+    auto read=[]{int count=0;char** list=omt_discovery_getaddresses(&count);std::vector<std::string> out;
+        for(int i=0;i<count;++i)if(list&&list[i])out.push_back(list[i]);std::sort(out.begin(),out.end());return out;};
+    auto found=read();const auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(waitMs);
+    auto steadySince=std::chrono::steady_clock::now();
+    while(std::chrono::steady_clock::now()<end){
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        auto now=read();
+        if(now!=found){found=std::move(now);steadySince=std::chrono::steady_clock::now();}
+        else if(!found.empty()&&std::chrono::steady_clock::now()-steadySince>=std::chrono::milliseconds(500))break;
+    }
+    return found;
+}
+
+class OmtInput:public MediaInput {
+    omt_receive_t* handle=nullptr;
+    std::string address;
+    bool warnedVideo=false,warnedAudio=false,announced=false;
+public:
+    explicit OmtInput(std::string source):address(std::move(source)){
+        if(address.empty())throw std::runtime_error("OMT input needs a source name");
+        handle=omt_receive_create(address.c_str(),static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),
+                                  OMTPreferredVideoFormat_UYVY,OMTReceiveFlags_None);
+        if(!handle)throw std::runtime_error("the OMT receiver could not start");
+        std::cerr<<"OMT_INPUT address="<<address<<"\n";
+    }
+    ~OmtInput(){if(handle)omt_receive_destroy(handle);}
+    std::string name()const override{return "OMT "+address;}
+    InputTraffic traffic()override{return {};}
+    OMTMediaFrame* read(int ms)override{
+        const auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(ms);
+        for(;;){
+            const int left=int(std::chrono::duration_cast<std::chrono::milliseconds>(end-std::chrono::steady_clock::now()).count());
+            if(left<=0)return nullptr;
+            OMTMediaFrame* f=omt_receive(handle,static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),left);
+            if(!f)return nullptr;
+            if(f->Type==OMTFrameType_Video){
+                if(f->Codec!=OMTCodec_UYVY||!f->Data||f->Width<16||f->Height<16||f->Stride<f->Width*2||f->FrameRateN<=0||f->FrameRateD<=0){
+                    if(!warnedVideo){warnedVideo=true;std::cerr<<"OMT_INPUT unusable picture codec="<<f->Codec<<" "<<f->Width<<"x"<<f->Height<<"\n";}
+                    continue;
+                }
+                if(!announced){announced=true;std::cerr<<"OMT_INPUT picture "<<f->Width<<"x"<<f->Height<<" "<<f->FrameRateN<<"/"<<f->FrameRateD
+                    <<((f->Flags&OMTVideoFlags_Interlaced)?" interlaced":" progressive")<<"\n";}
+                return f;
+            }
+            if(f->Type==OMTFrameType_Audio){
+                if(f->Codec!=OMTCodec_FPA1||f->SampleRate!=48000||f->Channels<1||f->SamplesPerChannel<1||!f->Data||
+                   f->DataLength<int64_t(f->SamplesPerChannel)*f->Channels*4){
+                    if(!warnedAudio){warnedAudio=true;std::cerr<<"OMT_INPUT unusable sound codec="<<f->Codec<<" rate="<<f->SampleRate<<" channels="<<f->Channels<<"\n";}
+                    continue;
+                }
+                return f;
+            }
+        }
+    }
+};

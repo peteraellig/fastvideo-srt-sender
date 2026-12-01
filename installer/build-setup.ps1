@@ -1,4 +1,4 @@
-# Builds the program and the setup dist\fastvideo-SRT-streamer-Setup-<version>.exe (+ .sha256).
+# Builds the program and the setup dist\fastvideo-SRT-sender-Setup-<version>.exe (+ .sha256).
 # The version comes from the VERSION file. Close the development copy first (its files in bin are rebuilt).
 param([string]$VisualStudio = 'C:\Program Files\Microsoft Visual Studio\18\Community')
 $ErrorActionPreference = 'Stop'
@@ -7,13 +7,13 @@ $iscc = 'C:\Program Files\Inno Setup 7\ISCC.exe'
 if (-not (Test-Path $iscc)) { $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
 if (-not (Test-Path $iscc)) { throw 'Inno Setup (ISCC.exe) not found' }
 $running = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $root 'bin'), [StringComparison]::OrdinalIgnoreCase) }
-if ($running) { throw 'Close fastvideo SRT streamer (the copy in bin) first.' }
+if ($running) { throw 'Close fastvideo SRT sender (the copy in bin) first.' }
 
 # Every setup gets its own version (Peter's rule): if a setup with this version was built already,
 # the last number goes up by one first.
 $versionFile = Join-Path $root 'VERSION'
 $version = ([IO.File]::ReadAllText($versionFile)).Trim()
-if (Test-Path (Join-Path $root "dist\fastvideo-SRT-streamer-Setup-$version.exe")) {
+if (Test-Path (Join-Path $root "dist\fastvideo-SRT-sender-Setup-$version.exe")) {
     $parts = $version.Split('.')
     $parts[-1] = [string]([int]$parts[-1] + 1)
     $new = $parts -join '.'
@@ -30,7 +30,7 @@ $payload = Join-Path $PSScriptRoot 'payload'
 if (Test-Path $payload) { Remove-Item $payload -Recurse -Force }
 $licenses = Join-Path $payload 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
-foreach ($f in 'fastvideo-streamer.exe', 'streamer-media.exe', 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
+foreach ($f in 'fastvideo-sender.exe', 'sender-media.exe', 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
         'swresample-6.dll', 'swscale-9.dll', 'libomt.dll', 'libvmx.dll') {
     Copy-Item (Join-Path $root "bin\$f") $payload
 }
@@ -39,6 +39,9 @@ $crt = Get-ChildItem "$VisualStudio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Dir
 if (-not $crt) { throw 'Visual C++ runtime files not found' }
 foreach ($f in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item (Join-Path $crt.FullName $f) $payload }
 
+# Piper (announcement of the test chart) with the English voice only, in its own folder "piper".
+Copy-Item (Join-Path $root 'third_party\piper') (Join-Path $payload 'piper') -Recurse
+Move-Item (Join-Path $payload 'piper\LICENSES.txt') (Join-Path $licenses 'piper-espeak-ng-onnxruntime.txt')
 Copy-Item (Join-Path $root 'third_party\ffmpeg\LICENSE.txt') (Join-Path $licenses 'ffmpeg-LGPL.txt')
 Copy-Item (Join-Path $root 'third_party\omt\LICENSE.txt') (Join-Path $licenses 'omt-vmx-LICENSE.txt')
 $go = 'C:\Fastvideo_dev\work\go-runtime\go\bin\go.exe'
@@ -63,10 +66,10 @@ try {
     Pop-Location
 }
 
-& $iscc /Qp "/DMyAppVersion=$version" (Join-Path $PSScriptRoot 'fastvideo_srt_streamer.iss')
+& $iscc /Qp "/DMyAppVersion=$version" (Join-Path $PSScriptRoot 'fastvideo_srt_sender.iss')
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 
-$name = "fastvideo-SRT-streamer-Setup-$version.exe"
+$name = "fastvideo-SRT-sender-Setup-$version.exe"
 $setup = Join-Path $root "dist\$name"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n")   # no BOM

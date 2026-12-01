@@ -39,14 +39,14 @@ type GPUStats struct {
 	Source  string  `json:"source"` // "nvidia" or "windows"
 	Vendor  uint32  `json:"vendor"`
 	Copy    float64 `json:"copy"` // copy engine, Windows counters only
-	Name     string  `json:"name"`
-	Util     float64 `json:"util"`
-	Enc      float64 `json:"enc"`
-	Dec      float64 `json:"dec"`
-	MemUsed  float64 `json:"mem_used_mb"`
-	MemAll   float64 `json:"mem_total_mb"`
-	Temp     float64 `json:"temp"`
-	Power    float64 `json:"power_w"`
+	Name    string  `json:"name"`
+	Util    float64 `json:"util"`
+	Enc     float64 `json:"enc"`
+	Dec     float64 `json:"dec"`
+	MemUsed float64 `json:"mem_used_mb"`
+	MemAll  float64 `json:"mem_total_mb"`
+	Temp    float64 `json:"temp"`
+	Power   float64 `json:"power_w"`
 }
 
 // NetStats: errors and discards count from program start, so old history does not alarm anybody.

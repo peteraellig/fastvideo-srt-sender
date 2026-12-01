@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fastvideo SRT streamer</title>
+<title>fastvideo SRT sender</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -44,7 +44,7 @@
   </section>
 
   <section class="tile general" id="general">
-    <div class="tileHead"><div class="title"><h2>General setup</h2><span class="sub" id="prodSub"></span></div><button class="primary" id="helpOpen">Help</button></div>
+    <div class="tileHead"><div class="title"><h2>General setup</h2><span class="sub" id="prodSub"></span></div><button class="ghost" id="chartOpen" title="Test chart: format for all tiles and the text each send tile shows, to identify the lines before a production">Test chart …</button><button class="primary" id="helpOpen">Help</button></div>
     <h3>Productions</h3>
     <div class="prodRow">
       <label>Stored productions<select id="prodList" size="7"></select></label>
@@ -87,7 +87,11 @@
     <h2 id="dlgTitle">Settings</h2>
     <div class="formGrid" id="sendFields">
       <label>Name<input name="name" maxlength="40"></label>
-      <label>Input<select name="source" id="srcSelect"></select></label>
+      <div class="portRow">
+        <label>Input<select name="source" id="srcSelect"></select></label>
+        <button type="button" class="ghost" id="chartPick" title="Text and format of the test chart">Test chart …</button>
+      </div>
+      <label id="omtAddrRow" hidden>OMT address<input id="omtAddr" maxlength="200" placeholder="omt://host:6400 or HOST (name)"></label>
       <label>Codec<select name="codec"><option value="h264">H.264</option><option value="hevc">H.265</option></select></label>
       <label>Encoder<select name="backend"><option value="auto">Auto (NVIDIA, Intel, software)</option><option value="nvidia">NVIDIA NVENC</option><option value="intel">Intel Quick Sync</option><option value="software">Software</option></select></label>
       <label>NVENC preset (NVIDIA only)<select name="preset"><option value="p1">p1 · fastest</option><option value="p2">p2</option><option value="p3">p3</option><option value="p4">p4 · standard</option><option value="p5">p5</option><option value="p6">p6</option><option value="p7">p7 · best picture, slowest</option></select></label>
@@ -122,8 +126,28 @@
     </div>
   </form>
 </dialog>
+<dialog id="chartDlg">
+  <div class="helpHead chartDrag" title="drag to move">
+    <h2>Test chart <span class="dim small">to identify the lines before a production</span></h2>
+    <span class="chartMsg" id="chartMsg"></span>
+    <button type="button" class="primary" id="chartSave" title="Save format, announcement switch and the texts of all tiles">Save</button>
+    <button type="button" class="ghost" id="chartClose">Close</button>
+  </div>
+  <div class="chartBar">
+    <label>Format (all tiles)<select id="chartFormat"></select></label>
+    <label class="check chartSpeech" title="Before the tone, an English voice speaks the announcement of the tile (all tiles)"><input type="checkbox" id="chartSpeech"> Announcement</label>
+    <span class="chartGap"></span>
+    <label class="chartSetPick">Saved texts<select id="chartSetList"></select></label>
+    <button type="button" class="ghost" id="chartSetLoad" title="Put the texts of this set into the fields (then Save)">Load</button>
+    <button type="button" class="ghost" id="chartSetDelete">Delete</button>
+    <label class="chartSetName">Name<input id="chartSetName" maxlength="60" placeholder="e.g. Zurich production"></label>
+    <button type="button" class="ghost" id="chartSetSave" title="Keep the texts of all four tiles as they are in the fields under this name">Save texts as</button>
+  </div>
+  <div class="chartList" id="chartList"></div>
+  <p class="hint chartHint">A send tile with the input «Test chart» shows colour bars, a grey ramp, a moving colour strip, its own text, the clock and the date. Sound on channels 1+2: the announcement (English voice, empty field: title and subtitle), 1 s pause, then 1 kHz at −18 dBFS (both 3 s, left 2 s, right 2 s, pause 1 s). Channels 3–8 (with the announcement on): «This is track 3» … «This is track 8», 1 s pause, repeated; channels 9–16 silent. Changes count only after <b>Save</b>; a running tile then takes them over (about 1 s interruption, a new announcement needs about 4 s more before). Typing in Send 1 also fills the same field of Send 2–4 while it still has the same text; «Copy to Send 2–4» copies all fields. «Saved texts» keeps the texts and announcements of all four tiles under a name; Load puts them into the fields.</p>
+</dialog>
 <dialog id="helpDlg">
-  <div class="helpHead"><h2>Help <span class="dim small">fastvideo SRT streamer</span></h2><button type="button" class="ghost" id="helpClose">Close</button></div>
+  <div class="helpHead"><h2>Help <span class="dim small">fastvideo SRT sender</span></h2><button type="button" class="ghost" id="helpClose">Close</button></div>
   <div class="helpBody" id="helpBody">Loading…</div>
 </dialog>
 <script src="app.js"></script>

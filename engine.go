@@ -13,24 +13,27 @@ import (
 
 // Engine owns the configuration, the media processes (one per used input) and the SRT callers (one per tile).
 type Engine struct {
-	mu       sync.Mutex
-	cfg      Config
-	cfgPath  string
-	probe    *Probe
-	probeErr string
-	probing  bool
-	sdi      []SDIDevice
-	sdiErr   string
-	media    map[string]*mediaProcess // by source
-	mediaSig map[string]string        // arguments the running process was started with
-	senders  [4]*Sender
-	sendTo   [4]atomic.Pointer[Sender] // read by deliver without e.mu (a media process may be stopped while e.mu is held)
-	tileErr  [4]string // why a switched-on tile does not run (no encoder, no host ...)
-	encoder  [4]string // encoder the tile uses
-	recv      *Receiver
-	recvMedia *mediaProcess
-	recvSig   string // arguments the receive process was started with
-	recvErr   string
+	mu         sync.Mutex
+	cfg        Config
+	cfgPath    string
+	probe      *Probe
+	probeErr   string
+	probing    bool
+	sdi        []SDIDevice
+	sdiErr     string
+	omt        []string // OMT sources found by the last search
+	omtErr     string
+	speechErr  string                   // last Piper failure (guarded by speechMu)
+	media      map[string]*mediaProcess // by source
+	mediaSig   map[string]string        // arguments the running process was started with
+	senders    [4]*Sender
+	sendTo     [4]atomic.Pointer[Sender] // read by deliver without e.mu (a media process may be stopped while e.mu is held)
+	tileErr    [4]string                 // why a switched-on tile does not run (no encoder, no host ...)
+	encoder    [4]string                 // encoder the tile uses
+	recv       *Receiver
+	recvMedia  *mediaProcess
+	recvSig    string // arguments the receive process was started with
+	recvErr    string
 	sys        *sysMonitor
 	prodStored *Production // the current production as stored, nil without one
 }
@@ -45,6 +48,7 @@ func (e *Engine) start() {
 	e.mu.Lock()
 	e.rememberProductionLocked()
 	e.mu.Unlock()
+	go e.refreshOMT() // own goroutine: the search takes up to 3 s and must not delay the encoder check
 	go func() {
 		e.refreshSDI()
 		t0 := time.Now()
@@ -78,6 +82,19 @@ func (e *Engine) refreshSDI() {
 		return
 	}
 	e.sdi, e.sdiErr = list, ""
+}
+
+// refreshOMT asks the media process for the OMT sources on the network (up to 3 s).
+func (e *Engine) refreshOMT() {
+	var list []string
+	err := runJSON(&list, 15*time.Second, "--list-omt")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err != nil {
+		e.omtErr = err.Error()
+		return
+	}
+	e.omt, e.omtErr = list, ""
 }
 
 func (e *Engine) stopAll() {
@@ -150,7 +167,7 @@ func (e *Engine) applyReceiverLocked() {
 	case r.Output == "omt":
 		name := r.OmtName
 		if name == "" {
-			name = "FastVideo Streamer"
+			name = "FastVideo Sender"
 		}
 		args = append(args, "--out", "omt", "--omt-name", name)
 	case validSDI(r.Output):
@@ -209,7 +226,8 @@ func (e *Engine) applyLocked() {
 	if e.probing {
 		return
 	}
-	want := map[string][]string{} // source -> --stream specs
+	want := map[string][]string{}  // media key (source, or chart:N) -> --stream specs
+	chart := map[string][]string{} // chart:N -> --chart-* arguments
 	for i := range e.cfg.Tiles {
 		t := e.cfg.Tiles[i]
 		e.tileErr[i], e.encoder[i] = "", ""
@@ -231,7 +249,11 @@ func (e *Engine) applyLocked() {
 			w = h * 16 / 9
 			w -= w % 2
 		}
-		want[t.Source] = append(want[t.Source], fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR)))
+		key := e.mediaKey(i)
+		if t.Source == "chart" {
+			chart[key] = e.chartArgs(i)
+		}
+		want[key] = append(want[key], fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR)))
 	}
 	// callers
 	for i := range e.cfg.Tiles {
@@ -247,9 +269,12 @@ func (e *Engine) applyLocked() {
 		}
 		e.sendTo[i].Store(e.senders[i])
 	}
-	// media processes
+	// media processes; the signature of a test chart process holds its format and text too
+	sigOf := func(src string) string {
+		return strings.Join(append(append([]string{}, chart[src]...), want[src]...), "\x1f")
+	}
 	for src, m := range e.media {
-		if sig := strings.Join(want[src], " "); sig != e.mediaSig[src] {
+		if sigOf(src) != e.mediaSig[src] {
 			m.stop()
 			delete(e.media, src)
 			delete(e.mediaSig, src)
@@ -260,11 +285,14 @@ func (e *Engine) applyLocked() {
 			continue
 		}
 		args := []string{"--send", "--source", src}
+		if strings.HasPrefix(src, "chart:") {
+			args = append([]string{"--send", "--source", "chart"}, chart[src]...)
+		}
 		for _, s := range specs {
 			args = append(args, "--stream", s)
 		}
 		e.media[src] = startMedia(src, args, e.deliver)
-		e.mediaSig[src] = strings.Join(specs, " ")
+		e.mediaSig[src] = sigOf(src)
 	}
 	e.applyReceiverLocked()
 }
@@ -337,7 +365,7 @@ func (e *Engine) newPreviews(have [5]uint64) []Preview {
 	e.mu.Lock()
 	var from [5]*mediaProcess
 	for i := range e.cfg.Tiles {
-		from[i] = e.media[e.cfg.Tiles[i].Source]
+		from[i] = e.media[e.mediaKey(i)]
 	}
 	from[4] = e.recvMedia
 	e.mu.Unlock()
@@ -413,35 +441,41 @@ func (e *Engine) resetNetDrops(i int) error {
 }
 
 type State struct {
-	DefaultHost string `json:"default_host"`
-	DefaultPort int    `json:"default_port"`
-	DefaultLat  int    `json:"default_latency"`
-	Production ProductionState `json:"production"`
-	RecvPass   bool            `json:"has_recv_passphrase"`
-	PreviewFPS float64        `json:"preview_fps"`
-	Sys      *SysStats      `json:"sys"`
-	Recv     RecvState      `json:"recv"`
-	Version  string         `json:"version"`
-	Probing  bool           `json:"probing"`
-	ProbeErr string         `json:"probe_error"`
-	Probe    *Probe         `json:"probe"`
-	SDI      []SDIDevice    `json:"sdi"`
-	SDIErr   string         `json:"sdi_error"`
-	Tiles    []TileState    `json:"tiles"`
-	Receiver ReceiverConfig `json:"receiver"`
+	DefaultHost string          `json:"default_host"`
+	DefaultPort int             `json:"default_port"`
+	DefaultLat  int             `json:"default_latency"`
+	Production  ProductionState `json:"production"`
+	RecvPass    bool            `json:"has_recv_passphrase"`
+	PreviewFPS  float64         `json:"preview_fps"`
+	Sys         *SysStats       `json:"sys"`
+	Recv        RecvState       `json:"recv"`
+	Version     string          `json:"version"`
+	Probing     bool            `json:"probing"`
+	ProbeErr    string          `json:"probe_error"`
+	Probe       *Probe          `json:"probe"`
+	SDI         []SDIDevice     `json:"sdi"`
+	SDIErr      string          `json:"sdi_error"`
+	OMT         []string        `json:"omt"`
+	OMTErr      string          `json:"omt_error"`
+	ChartFormat string          `json:"chart_format"` // test chart of all tiles
+	ChartSpeech bool            `json:"chart_speech"` // announcement before the tone
+	SpeechErr   string          `json:"speech_error"`
+	ChartSets   []ChartSet      `json:"chart_sets"`
+	Tiles       []TileState     `json:"tiles"`
+	Receiver    ReceiverConfig  `json:"receiver"`
 }
 
 func (e *Engine) state() State {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := State{Version: version, Probing: e.probing, ProbeErr: e.probeErr, Probe: e.probe, SDI: e.sdi, SDIErr: e.sdiErr, Receiver: e.cfg.Receiver}
+	st := State{Version: version, Probing: e.probing, ProbeErr: e.probeErr, Probe: e.probe, SDI: e.sdi, SDIErr: e.sdiErr, OMT: e.omt, OMTErr: e.omtErr, ChartFormat: e.cfg.ChartFormat, ChartSpeech: !e.cfg.ChartNoSpeech, SpeechErr: e.speechError(), ChartSets: e.cfg.ChartSets, Receiver: e.cfg.Receiver}
 	for i, t := range e.cfg.Tiles {
 		ts := TileState{Index: i, Config: t, Encoder: e.encoder[i], Error: e.tileErr[i]}
 		ts.Config.Passphrase = ""
 		if s := e.senders[i]; s != nil {
 			ts.SRT = s.snapshot()
 		}
-		if m := e.media[t.Source]; m != nil {
+		if m := e.media[e.mediaKey(i)]; m != nil {
 			raw, jpeg, merr := m.snapshot()
 			ts.Preview = jpeg != nil
 			var ms mediaStatus

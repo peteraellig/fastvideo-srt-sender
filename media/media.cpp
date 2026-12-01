@@ -1,11 +1,12 @@
-// FastVideo Streamer media process.
+// FastVideo Sender media process.
 //
-//   streamer-media.exe --version
-//   streamer-media.exe --list-sdi                     JSON list of DeckLink devices
-//   streamer-media.exe --probe                        JSON: which encoders open, keep CBR, how many sessions
-//   streamer-media.exe --send --source sdi:1|test --stream ch=1,enc=h264_nvenc,w=1920,h=1080,kbps=8000,audio=1 [--stream ...]
+//   sender-media.exe --version
+//   sender-media.exe --list-sdi                     JSON list of DeckLink devices
+//   sender-media.exe --list-omt                     JSON list of OMT sources ("HOST (name)"), takes up to 3 s
+//   sender-media.exe --probe                        JSON: which encoders open, keep CBR, how many sessions
+//   sender-media.exe --send --source sdi:1|"omt:HOST (name)"|chart [--chart-format 1080i50 --chart-title T --chart-subtitle S --chart-feed F --chart-program P --chart-speech WAV] --stream ch=1,enc=h264_nvenc,w=1920,h=1080,kbps=8000,audio=1 [--stream ...]
 //
-//   streamer-media.exe --receive --decoder cuda,d3d11va,qsv,software [--out none|sdi:N|omt] [--omt-name NAME]
+//   sender-media.exe --receive --decoder cuda,d3d11va,qsv,software [--out none|sdi:N|omt] [--omt-name NAME]
 //       TS on stdin -> decode -> SDI or OMT output, preview JPEG (kind 2) + status (kind 3)
 //
 // --send writes framed packets to stdout (big endian):
@@ -19,6 +20,8 @@
 
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
 #include <io.h>
 #include <fcntl.h>
 #include <algorithm>
@@ -54,8 +57,8 @@ extern "C" {
 #include "interlace_sei.h"
 #include "cpu_convert.h"
 
-#ifndef STREAMER_VERSION
-#define STREAMER_VERSION "0.0.0"
+#ifndef SENDER_VERSION
+#define SENDER_VERSION "0.0.0"
 #endif
 
 // ---- shared pieces the DeckLink input expects (same shape as in FastVideo Native) ----
@@ -75,6 +78,8 @@ public:
     virtual std::string name()const{return {};}
 };
 #include "sdi_input.h"
+#include "omt_input.h"
+#include "chart_input.h"
 
 // ---- output pipe ----
 static std::mutex outMutex;
@@ -92,48 +97,6 @@ static void emit(int kind,int channel,const void* data,size_t size){
 static void emitJson(int kind,int channel,const std::string& s){emit(kind,channel,s.data(),s.size());}
 static std::string averr(int n){char b[AV_ERROR_MAX_STRING_SIZE]{};av_strerror(n,b,sizeof b);return b;}
 static std::string jsonStr(const std::string& s){return sdiJson(s);}
-
-// ---- test sources, 16 sound channels, channel k (1..16) carries its own tone of 200+100*k Hz ----
-//  test   1280x720p50 colour bars with a moving bar
-//  testi  1920x1080i50: the moving bar advances with every field (top field first), 8 pixels per field
-//  black  1920x1080p50 black, silence (the hardest case for a constant stream)
-class TestInput:public MediaInput {
-public:
-    enum Kind{Bars,Interlaced,Black};
-private:
-    static constexpr int channels=16;
-    const Kind kind;const int W,H,N;
-    InputPacket video,audio;
-    int64_t frameNo=0;
-    bool audioNext=false;
-    std::chrono::steady_clock::time_point start=std::chrono::steady_clock::now();
-    double phase[channels]={};
-public:
-    explicit TestInput(Kind k=Bars):kind(k),W(k==Bars?1280:1920),H(k==Bars?720:1080),N(k==Interlaced?25:50){}
-    std::string name()const override{return kind==Black?"Black 1080p50, silence":kind==Interlaced?"Test 1080i50":"Test pattern 720p50";}
-    InputTraffic traffic()override{return {};}
-    OMTMediaFrame* read(int)override{
-        if(audioNext){
-            audioNext=false;auto& f=audio.frame;f={};f.Type=OMTFrameType_Audio;f.Codec=OMTCodec_FPA1;f.SampleRate=48000;f.Channels=channels;
-            int count=48000/N;f.SamplesPerChannel=count;f.Timestamp=(frameNo-1)*10000000LL/N;audio.audio.assign(size_t(count)*channels,0.f);
-            if(kind!=Black)for(int ch=0;ch<channels;++ch){const double step=2*3.14159265358979*(300+100*ch)/48000;for(int i=0;i<count;++i){audio.audio[size_t(ch)*count+i]=float(0.1*std::sin(phase[ch]));phase[ch]+=step;}phase[ch]=std::fmod(phase[ch],2*3.14159265358979);}
-            f.DataLength=int(audio.audio.size()*4);return audio.bind();
-        }
-        std::this_thread::sleep_until(start+std::chrono::microseconds(frameNo*1000000LL/N));
-        auto& f=video.frame;f={};f.Type=OMTFrameType_Video;f.Codec=OMTCodec_UYVY;f.Width=W;f.Height=H;f.Stride=W*2;f.FrameRateN=N;f.FrameRateD=1;f.ColorSpace=OMTColorSpace_BT709;
-        f.Flags=kind==Interlaced?OMTVideoFlags_Interlaced:OMTVideoFlags_None;
-        f.Timestamp=frameNo*10000000LL/N;video.video.resize(size_t(W)*2*H);
-        if(kind==Black){uint8_t* b=video.video.data();for(size_t i=0;i<video.video.size();i+=2){b[i]=128;b[i+1]=16;}}
-        else for(int y=0;y<H;++y){
-            const int64_t moment=kind==Interlaced?frameNo*2+(y&1):frameNo; // each field is its own moment in time
-            const int bar=int(moment*8%W);uint8_t* row=video.video.data()+size_t(y)*W*2;
-            for(int x=0;x<W;x+=2){
-                int band=x*8/W;static const uint8_t Y[8]={180,168,145,133,63,51,28,16},U[8]={128,44,156,72,184,100,212,128},V[8]={128,136,44,52,204,212,120,128};
-                uint8_t yy=Y[band],u=U[band],v=V[band];if(x>=bar&&x<bar+40){yy=235;u=v=128;}if(y>H*3/4){yy=uint8_t(16+((x+frameNo*4)%W)*219/W);u=v=128;}
-                row[x*2]=u;row[x*2+1]=yy;row[x*2+2]=v;row[x*2+3]=yy;}}
-        f.DataLength=int(video.video.size());++frameNo;audioNext=true;return video.bind();
-    }
-};
 
 // ---- encoders ----
 struct EncoderSpec {std::string name;int width,height,n,d,kbps;std::string preset="p4";AVBufferRef* gpuFrames=nullptr;bool cbr=true;};
@@ -434,7 +397,7 @@ static void probe(){
     const Item items[]={{"h264_nvenc","h264","nvidia"},{"hevc_nvenc","hevc","nvidia"},
         {"h264_qsv","h264","intel"},{"hevc_qsv","hevc","intel"},
         {"libopenh264","h264","software"},{"libkvazaar","hevc","software"}};
-    std::ostringstream o;o<<"{\"version\":\""<<STREAMER_VERSION<<"\",\"encoders\":[";bool first=true;
+    std::ostringstream o;o<<"{\"version\":\""<<SENDER_VERSION<<"\",\"encoders\":[";bool first=true;
     for(auto& it:items){
         auto r=probeEncoder(it.name);int sessions=0;
         if(r.open&&r.cbr&&std::string(it.backend)!="software")sessions=probeSessions(it.name);
@@ -461,11 +424,12 @@ static TileConfig parseTile(const std::string& s){
     if(t.ch<1||t.ch>8||t.kbps<300||t.kbps>100000||t.tracks.size()>8||t.audioKbps<64||t.audioKbps>384)throw std::runtime_error("invalid --stream "+s);
     return t;
 }
-static int send(const std::string& source,const std::vector<TileConfig>& tiles){
+static int send(const std::string& source,const std::vector<TileConfig>& tiles,const ChartSetup& chart){
     std::unique_ptr<MediaInput> input;std::string sourceName;
-    if(source=="test"||source=="testi"||source=="black"){input=std::make_unique<TestInput>(source=="black"?TestInput::Black:source=="testi"?TestInput::Interlaced:TestInput::Bars);sourceName=input->name();}
+    if(source=="chart"){input=std::make_unique<ChartInput>(chart);sourceName=input->name();}
     else if(source.rfind("sdi:",0)==0){int port=std::stoi(source.substr(4));input=std::make_unique<SdiInput>(port);
         auto all=sdiDevices();sourceName=port>=1&&port<=int(all.size())?sdiName(all[port-1]):source;}
+    else if(source.rfind("omt:",0)==0){input=std::make_unique<OmtInput>(source.substr(4));sourceName=input->name();}
     else throw std::runtime_error("unknown source "+source);
     std::vector<std::unique_ptr<TileWorker>> workers;for(auto& t:tiles)workers.push_back(std::make_unique<TileWorker>(t));
     PreviewWorker preview;
@@ -693,24 +657,39 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
     return result;
 }
 
-int main(int argc,char** argv){
+int main(int,char**){
     av_log_set_level(AV_LOG_ERROR);
-    std::vector<std::string> a(argv+1,argv+argc);
+    // The arguments as UTF-8 from the wide command line: test chart texts and OMT names may hold any character.
+    std::vector<std::string> a;
+    {
+        int n=0;LPWSTR* w=CommandLineToArgvW(GetCommandLineW(),&n);
+        for(int i=1;w&&i<n;++i){int len=WideCharToMultiByte(CP_UTF8,0,w[i],-1,nullptr,0,nullptr,nullptr);std::string s(size_t(len>0?len-1:0),'\0');if(len>1)WideCharToMultiByte(CP_UTF8,0,w[i],-1,s.data(),len,nullptr,nullptr);a.push_back(std::move(s));}
+        if(w)LocalFree(w);
+    }
     for(size_t i=1;i+1<a.size();++i)if(a[i]=="--preview-map"){openPreviewControl(a[i+1]);a.erase(a.begin()+i,a.begin()+i+2);break;}
     try{
-        if(a.empty()||a[0]=="--version"){std::cout<<STREAMER_VERSION<<"\n";return 0;}
+        if(a.empty()||a[0]=="--version"){std::cout<<SENDER_VERSION<<"\n";return 0;}
         if(a[0]=="--list-sdi"){listSdi();return 0;}
+        if(a[0]=="--list-omt"){std::ostringstream o;o<<'[';bool first=true;for(auto& s:omtSources(3000)){if(!first)o<<',';first=false;o<<jsonStr(s);}o<<']';std::cout<<o.str()<<"\n";return 0;}
         if(a[0]=="--probe"){probe();return 0;}
         if(a[0]=="--send"){
             _setmode(_fileno(stdout),_O_BINARY);
-            std::string source;std::vector<TileConfig> tiles;
-            for(size_t i=1;i+1<a.size();i+=2){if(a[i]=="--source")source=a[i+1];else if(a[i]=="--stream")tiles.push_back(parseTile(a[i+1]));else throw std::runtime_error("unknown argument "+a[i]);}
+            std::string source;std::vector<TileConfig> tiles;ChartSetup chart;
+            for(size_t i=1;i+1<a.size();i+=2){const auto& k=a[i];const auto& v=a[i+1];
+                if(k=="--source")source=v;else if(k=="--stream")tiles.push_back(parseTile(v));
+                else if(k=="--chart-format")chart.format=v;else if(k=="--chart-title")chart.title=v;else if(k=="--chart-subtitle")chart.subtitle=v;
+                else if(k=="--chart-feed")chart.feed=v;else if(k=="--chart-program")chart.program=v;else if(k=="--chart-speech")chart.speech=v;
+                else if(k=="--chart-track"){ // N=WAV, N 3..8
+                    const auto eq=v.find('=');const int n=eq==std::string::npos?0:std::atoi(v.substr(0,eq).c_str());
+                    if(n<3||n>8)throw std::runtime_error("--chart-track needs N=WAV with N 3..8");
+                    chart.track[n-1]=v.substr(eq+1);}
+                else throw std::runtime_error("unknown argument "+k);}
             if(source.empty()||tiles.empty())throw std::runtime_error("--send needs --source and at least one --stream");
-            return send(source,tiles);
+            return send(source,tiles,chart);
         }
         if(a[0]=="--receive"){
             _setmode(_fileno(stdout),_O_BINARY);
-            std::vector<std::string> cands;std::string out="none",omtName="FastVideo Streamer";
+            std::vector<std::string> cands;std::string out="none",omtName="FastVideo Sender";
             for(size_t i=1;i+1<a.size();i+=2){if(a[i]=="--decoder"){std::stringstream ss(a[i+1]);std::string c;while(std::getline(ss,c,','))if(!c.empty())cands.push_back(c);}else if(a[i]=="--out")out=a[i+1];else if(a[i]=="--omt-name")omtName=a[i+1];else throw std::runtime_error("unknown argument "+a[i]);}
             if(cands.empty()||cands.back()!="software")cands.push_back("software");
             return receive(cands,out,omtName);

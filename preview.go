@@ -23,7 +23,7 @@ var (
 var previewGaps = map[float64]int32{0: 0, 1: 990, 5: 190, 12.5: 75, 25: 35}
 
 func initPreviewControl() {
-	previewMap = fmt.Sprintf("Local\\FastVideoStreamer-preview-%d", os.Getpid())
+	previewMap = fmt.Sprintf("Local\\FastVideoSender-preview-%d", os.Getpid())
 	name, _ := windows.UTF16PtrFromString(previewMap)
 	h, err := windows.CreateFileMapping(windows.InvalidHandle, nil, windows.PAGE_READWRITE, 0, 4, name)
 	if err != nil {

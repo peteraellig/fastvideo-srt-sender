@@ -23,23 +23,23 @@ type SendStats struct {
 	PaceMs    int     `json:"pace_ms"`  // CBR: reserve waiting in the pacer
 	Overflow  uint64  `json:"overflow"` // TS chunks dropped because the network did not keep up
 	Reconnect int     `json:"reconnects"`
-	Bytes     uint64  `json:"bytes"` // on the wire, including headers and retransmissions
-	Lost      uint64  `json:"lost"`  // packets the receiver reported missing
+	Bytes     uint64  `json:"bytes"`  // on the wire, including headers and retransmissions
+	Lost      uint64  `json:"lost"`   // packets the receiver reported missing
 	BufMs     uint64  `json:"buf_ms"` // unacknowledged data in the send buffer
 }
 
 // Sender is the SRT caller of one tile. It always calls; while there is no connection the picture is not
 // kept back (old video is worthless), the receiver starts again at the next keyframe.
 type Sender struct {
-	tile     int
-	cfg      TileConfig
-	queue    chan []byte
-	quit     chan struct{}
-	done     chan struct{}
-	stats    atomic.Pointer[SendStats]
-	drops    netDrops
-	connMu   sync.Mutex
-	conn     srt.Conn
+	tile   int
+	cfg    TileConfig
+	queue  chan []byte
+	quit   chan struct{}
+	done   chan struct{}
+	stats  atomic.Pointer[SendStats]
+	drops  netDrops
+	connMu sync.Mutex
+	conn   srt.Conn
 }
 
 func newSender(tile int, cfg TileConfig) *Sender {

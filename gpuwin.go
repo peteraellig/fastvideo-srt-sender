@@ -55,12 +55,12 @@ func adapters() []adapter {
 			break
 		}
 		var d struct {
-			Description                                  [128]uint16
-			VendorID, DeviceID, SubSysID, Revision       uint32
+			Description                                   [128]uint16
+			VendorID, DeviceID, SubSysID, Revision        uint32
 			DedicatedVideo, DedicatedSystem, SharedMemory uintptr
-			LuidLow                                      uint32
-			LuidHigh                                     int32
-			Flags                                        uint32
+			LuidLow                                       uint32
+			LuidHigh                                      int32
+			Flags                                         uint32
 		}
 		if int32(comCall(a, 10, uintptr(unsafe.Pointer(&d)))) >= 0 && d.Flags&2 == 0 && d.VendorID != 0x1414 { // GetDesc1
 			list = append(list, adapter{name: windows.UTF16ToString(d.Description[:]), vendor: d.VendorID,

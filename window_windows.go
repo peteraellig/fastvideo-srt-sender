@@ -55,21 +55,21 @@ func messageBox(hwnd uintptr, text, title string, flags uintptr) uintptr {
 }
 
 func showError(msg string) {
-	messageBox(0, msg, "fastvideo SRT streamer", mbIconError)
+	messageBox(0, msg, "fastvideo SRT sender", mbIconError)
 }
 
 // runWindow shows the interface in its own window and returns when the
-// window is closed. Closing the window ends the streamer, so it asks first
+// window is closed. Closing the window ends the sender, so it asks first
 // while tiles are sending.
 func runWindow(url string, e *Engine) {
-	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "FastVideoStreamer", "WebView2")
+	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "FastVideoSender", "WebView2")
 	ax, ay, aw, ah := workArea()
 	width, height := min(windowWidth, aw), min(windowHeight, ah)
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:  data,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "fastvideo SRT streamer",
+			Title:  "fastvideo SRT sender",
 			IconId: 1, // app.rc
 			Width:  uint(width),
 			Height: uint(height),
@@ -77,7 +77,7 @@ func runWindow(url string, e *Engine) {
 		},
 	})
 	if w == nil {
-		showError("The window could not be opened. Is the Microsoft Edge WebView2 runtime installed?\n\nThe streamer keeps running; open " + url + " in a browser, or end it in the Task Manager.")
+		showError("The window could not be opened. Is the Microsoft Edge WebView2 runtime installed?\n\nThe sender keeps running; open " + url + " in a browser, or end it in the Task Manager.")
 		select {}
 	}
 	defer w.Destroy()
@@ -91,8 +91,8 @@ func runWindow(url string, e *Engine) {
 	newProc := syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
 		if msg == wmClose {
 			if n := e.activeCount(); n > 0 {
-				text := fmt.Sprintf("%d connection(s) are active.\n\nClosing this window ends FastVideo Streamer and stops all streams.\n\nEnd FastVideo Streamer?", n)
-				if messageBox(h, text, "fastvideo SRT streamer", mbYesNo|mbIconQuestion|mbDefButton2) != idYes {
+				text := fmt.Sprintf("%d connection(s) are active.\n\nClosing this window ends FastVideo Sender and stops all streams.\n\nEnd FastVideo Sender?", n)
+				if messageBox(h, text, "fastvideo SRT sender", mbYesNo|mbIconQuestion|mbDefButton2) != idYes {
 					return 0
 				}
 			}

@@ -12,7 +12,7 @@
 
 <section id="h-over">
   <h3>What the program does</h3>
-  <p><b>fastvideo SRT streamer</b> sends up to <b>four SRT streams</b> and receives <b>one</b>. Each send tile has its own input, quality and target:
+  <p><b>fastvideo SRT sender</b> sends up to <b>four SRT streams</b> and receives <b>one</b>. Each send tile has its own input, quality and target:
     one SDI input in four qualities, four different inputs, or a mix.</p>
   <ul>
     <li><b>All connections are SRT callers.</b> The other side (for example SRT Bridge) has to be the listener and is addressed by host, port and stream ID.</li>
@@ -83,7 +83,7 @@
     <img src="help/settings.png" alt="The settings window of a send tile">
     <div>
       <dl>
-        <dt>Input</dt><dd>an SDI port of the card, or a test signal: colour bars (each sound channel with its own tone: channel 1 = 300 Hz, +100 Hz per channel), 1080i50 with field motion, or black with silence.</dd>
+        <dt>Input</dt><dd>the <b>test chart</b>, an <b>OMT source</b> on the network, or an <b>SDI port</b> of the card. The test chart (colour bars, grey ramp, moving colour strip, the tile's own text, clock and date; on channels 1+2 a spoken announcement in English, 1 s pause, then 1 kHz at &minus;18 dBFS: both 3 s, left 2 s, right 2 s, pause 1 s; channels 3&ndash;8 say &laquo;This is track 3&raquo; &hellip; &laquo;This is track 8&raquo; with 1 s pause) identifies the line before a production. Its text and announcement per tile (an empty announcement speaks the title and the second line), the announcement switch and the format for all tiles (1080i/p 50, 59.94, 60) are set in the window <b>Test chart …</b> (beside Input, or in General setup). What you type in Send 1 also goes into the same field of Send 2&ndash;4, as long as that field still had the same text; <b>Copy to Send 2&ndash;4</b> puts all fields of Send 1 into the others.</dd>
         <dt>Codec · Encoder</dt><dd>H.264 or H.265 · Auto takes NVIDIA, then Intel, then software. Only encoders that passed the check at program start can be used.</dd>
         <dt>NVENC preset</dt><dd>NVIDIA only. p1 is the fastest, p7 gives the best picture and takes longest; p4 is the standard. Quick Sync always runs at its fastest setting.</dd>
         <dt>Resolution</dt><dd>As input sends the size that comes in; 1080, 720, 540 or 360 scale down.</dd>
@@ -133,6 +133,6 @@
     <li><b>NVIDIA, set once:</b> NVIDIA Control Panel → Manage 3D settings → Global settings → Power management mode → <b>Prefer maximum performance</b>. Without it the card clocks down and encoding takes longer.</li>
     <li>All tiles share the video encoder of the graphics card: the time per picture rises with every tile.</li>
     <li>Closing the window ends the program and all streams; it asks first while send tiles are on.</li>
-    <li>Settings: <code>%APPDATA%\FastVideoStreamer</code> · log: <code>%LOCALAPPDATA%\FastVideoStreamer</code></li>
+    <li>Settings: <code>%APPDATA%\FastVideoSender</code> · log: <code>%LOCALAPPDATA%\FastVideoSender</code></li>
   </ul>
 </section>

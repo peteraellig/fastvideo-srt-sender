@@ -1,4 +1,4 @@
-# Builds the icon of fastvideo-streamer.exe from logo\fast_video_SRT.png:
+# Builds the icon of fastvideo-sender.exe from logo\fast_video_SRT.png:
 #   logo\fast_video_SRT.ico            (16..256 pixels)
 #   rsrc_windows_amd64.syso            (Go links a .syso in the package folder by itself)
 # Run again only when the picture changes; the .syso stays in the folder. Needs the Windows SDK (rc) and MSVC (cvtres).
@@ -34,7 +34,7 @@ foreach ($image in $images) { $w.Write([byte[]]$image) }
 $w.Flush()
 [IO.File]::WriteAllBytes((Join-Path $root 'logo\fast_video_SRT.ico'), $ico.ToArray())
 
-$work = Join-Path $env:LOCALAPPDATA 'FastVideoStreamerBuild'
+$work = Join-Path $env:LOCALAPPDATA 'FastVideoSenderBuild'
 New-Item -ItemType Directory -Force $work | Out-Null
 Copy-Item (Join-Path $root 'logo\fast_video_SRT.ico') (Join-Path $work 'app.ico') -Force
 [IO.File]::WriteAllText((Join-Path $work 'app.rc'), "1 ICON `"app.ico`"`r`n")

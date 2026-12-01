@@ -1,4 +1,4 @@
-﻿fastvideo SRT streamer ist installiert.
+﻿fastvideo SRT sender ist installiert.
 
 Der PC braucht ausserdem:
 
@@ -11,7 +11,7 @@ Der PC braucht ausserdem:
    Globale Einstellungen > Energieverwaltungsmodus > «Maximale Leistung bevorzugen».
    Ohne diese Einstellung taktet die Grafikkarte herunter, und das Codieren dauert länger.
 
-Einstellungen:  %APPDATA%\FastVideoStreamer\config.json
-Log:            %LOCALAPPDATA%\FastVideoStreamer\fastvideo-streamer.log
+Einstellungen:  %APPDATA%\FastVideoSender\config.json
+Log:            %LOCALAPPDATA%\FastVideoSender\fastvideo-sender.log
 
 Lizenzen der verwendeten Bibliotheken: Unterordner «licenses» im Programmordner.

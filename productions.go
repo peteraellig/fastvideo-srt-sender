@@ -19,13 +19,15 @@ import (
 type Production struct {
 	Saved string `json:"saved"`
 	// Port 0 = a production stored before there were defaults; loading it keeps the present ones.
-	DefaultHost string         `json:"default_host"`
-	DefaultPort int            `json:"default_port"`
+	DefaultHost string `json:"default_host"`
+	DefaultPort int    `json:"default_port"`
 	// 0 as well: stored without a default latency.
-	DefaultLatency int `json:"default_latency"`
-	PreviewFPS float64        `json:"preview_fps"`
-	Tiles      [4]TileConfig  `json:"tiles"`
-	Receiver   ReceiverConfig `json:"receiver"`
+	DefaultLatency int            `json:"default_latency"`
+	PreviewFPS     float64        `json:"preview_fps"`
+	ChartFormat    string         `json:"chart_format,omitempty"` // empty: stored before there was a test chart
+	ChartNoSpeech  bool           `json:"chart_no_speech,omitempty"`
+	Tiles          [4]TileConfig  `json:"tiles"`
+	Receiver       ReceiverConfig `json:"receiver"`
 }
 
 // ProductionState is what the interface shows.
@@ -64,7 +66,7 @@ func productionName(name string) (string, error) {
 
 // settingsOf is the part of the configuration a production holds. Whether something is running is not part of it.
 func settingsOf(c Config) Production {
-	p := Production{DefaultHost: c.DefaultHost, DefaultPort: c.DefaultPort, DefaultLatency: c.DefaultLatency, PreviewFPS: c.PreviewFPS, Tiles: c.Tiles, Receiver: c.Receiver}
+	p := Production{DefaultHost: c.DefaultHost, DefaultPort: c.DefaultPort, DefaultLatency: c.DefaultLatency, PreviewFPS: c.PreviewFPS, ChartFormat: c.ChartFormat, ChartNoSpeech: c.ChartNoSpeech, Tiles: c.Tiles, Receiver: c.Receiver}
 	for i := range p.Tiles {
 		p.Tiles[i].On = false
 	}
@@ -109,6 +111,9 @@ func readProduction(path string) (Production, error) {
 	if _, ok := previewGaps[p.PreviewFPS]; !ok {
 		p.PreviewFPS = d.PreviewFPS
 	}
+	if p.ChartFormat != "" && !chartFormats[p.ChartFormat] {
+		p.ChartFormat = ""
+	}
 	return p, nil
 }
 
@@ -142,6 +147,9 @@ func (e *Engine) productionStateLocked() ProductionState {
 			}
 			if stored.DefaultLatency == 0 {
 				stored.DefaultLatency = now.DefaultLatency
+			}
+			if stored.ChartFormat == "" {
+				stored.ChartFormat = now.ChartFormat
 			}
 			st.Changed = !reflect.DeepEqual(now, stored)
 		}
@@ -190,6 +198,10 @@ func (e *Engine) loadProduction(name string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cfg.Tiles, e.cfg.Receiver, e.cfg.PreviewFPS, e.cfg.Production = p.Tiles, p.Receiver, p.PreviewFPS, name
+	if p.ChartFormat != "" { // empty: stored before there was a test chart, the present format stays
+		e.cfg.ChartFormat = p.ChartFormat
+	}
+	e.cfg.ChartNoSpeech = p.ChartNoSpeech
 	if p.DefaultPort != 0 {
 		e.cfg.DefaultHost, e.cfg.DefaultPort = p.DefaultHost, p.DefaultPort
 	}

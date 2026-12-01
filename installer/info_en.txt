@@ -1,4 +1,4 @@
-fastvideo SRT streamer is installed.
+fastvideo SRT sender is installed.
 
 The PC also needs:
 
@@ -11,7 +11,7 @@ The PC also needs:
    Power management mode > "Prefer maximum performance".
    Without it the card clocks down and encoding takes longer.
 
-Settings:  %APPDATA%\FastVideoStreamer\config.json
-Log:       %LOCALAPPDATA%\FastVideoStreamer\fastvideo-streamer.log
+Settings:  %APPDATA%\FastVideoSender\config.json
+Log:       %LOCALAPPDATA%\FastVideoSender\fastvideo-sender.log
 
 Licences of the libraries used: folder "licenses" in the program folder.

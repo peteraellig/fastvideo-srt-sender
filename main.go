@@ -1,4 +1,4 @@
-// FastVideo Streamer: sends up to four SDI tiles as SRT callers (one input in several qualities, several
+// FastVideo Sender: sends up to four SDI tiles as SRT callers (one input in several qualities, several
 // inputs, or a mix) and receives one SRT stream as a caller. Go controls; a C++ media process per input
 // captures (DeckLink code from FastVideo Native), encodes with CBR and muxes MPEG-TS.
 package main
@@ -34,7 +34,7 @@ func main() {
 			log.SetOutput(f)
 		}
 	}
-	log.Printf("FastVideo Streamer %s starting", version)
+	log.Printf("FastVideo Sender %s starting", version)
 	initJob()
 
 	cfg, err := loadConfig(*cfgPath)
@@ -43,7 +43,7 @@ func main() {
 	}
 	ln, err := listenWeb(cfg.WebAddr)
 	if err != nil {
-		fatal(fmt.Sprintf("The interface could not be opened on %s.\nIs FastVideo Streamer running already?\n\n%v", cfg.WebAddr, err))
+		fatal(fmt.Sprintf("The interface could not be opened on %s.\nIs FastVideo Sender running already?\n\n%v", cfg.WebAddr, err))
 	}
 	initPreviewControl()
 	setPreviewRate(cfg.PreviewFPS)
@@ -61,7 +61,7 @@ func main() {
 	}
 	runWindow(url, engine)
 	engine.stopAll()
-	log.Print("window closed, FastVideo Streamer ends")
+	log.Print("window closed, FastVideo Sender ends")
 }
 
 func fatal(msg string) {
@@ -71,18 +71,18 @@ func fatal(msg string) {
 }
 
 // dataPaths: a config.json next to the program keeps everything there (development copy);
-// otherwise %APPDATA%\FastVideoStreamer and %LOCALAPPDATA%\FastVideoStreamer.
+// otherwise %APPDATA%\FastVideoSender and %LOCALAPPDATA%\FastVideoSender.
 func dataPaths() (cfg, logf string) {
 	dir := exeDir()
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); err == nil {
-		return filepath.Join(dir, "config.json"), filepath.Join(dir, "fastvideo-streamer.log")
+		return filepath.Join(dir, "config.json"), filepath.Join(dir, "fastvideo-sender.log")
 	}
 	roam, local := os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA")
 	if roam == "" || local == "" {
-		return filepath.Join(dir, "config.json"), filepath.Join(dir, "fastvideo-streamer.log")
+		return filepath.Join(dir, "config.json"), filepath.Join(dir, "fastvideo-sender.log")
 	}
-	cdir, ldir := filepath.Join(roam, "FastVideoStreamer"), filepath.Join(local, "FastVideoStreamer")
+	cdir, ldir := filepath.Join(roam, "FastVideoSender"), filepath.Join(local, "FastVideoSender")
 	os.MkdirAll(cdir, 0o700)
 	os.MkdirAll(ldir, 0o700)
-	return filepath.Join(cdir, "config.json"), filepath.Join(ldir, "fastvideo-streamer.log")
+	return filepath.Join(cdir, "config.json"), filepath.Join(ldir, "fastvideo-sender.log")
 }

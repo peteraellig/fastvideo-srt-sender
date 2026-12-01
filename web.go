@@ -95,6 +95,7 @@ func newWebServer(e *Engine) http.Handler {
 		if body.KeepPassphrase {
 			t.Passphrase = e.tileConfig(i).Passphrase
 		}
+		t.Chart = e.tileConfig(i).Chart // the test chart text has its own window (PUT /api/tiles/{n}/chart)
 		answer(w, e.setTile(i, t))
 	}))
 	mux.HandleFunc("POST /api/tiles/{n}/{action}", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +152,26 @@ func newWebServer(e *Engine) http.Handler {
 		}
 		answer(w, e.setDefaults(body.Host, body.Port, body.Latency))
 	}))
+	// test chart: the format for all tiles, the text per tile
+	// The window saves everything at once (button Save), so a tile restarts once even when format and text change.
+	mux.HandleFunc("PUT /api/chart", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
+		var body ChartSettings
+		if !readBody(w, r, &body) {
+			return
+		}
+		answer(w, e.setChart(body))
+	}))
+	// saved text sets: the texts and announcements of all four tiles under a name
+	mux.HandleFunc("PUT /api/chart/sets", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
+		var body ChartSet
+		if !readBody(w, r, &body) {
+			return
+		}
+		answer(w, e.saveChartSet(body))
+	}))
+	mux.HandleFunc("DELETE /api/chart/sets", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
+		answer(w, e.deleteChartSet(r.URL.Query().Get("name")))
+	}))
 	mux.HandleFunc("PUT /api/preview-rate", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			FPS float64 `json:"fps"`
@@ -184,6 +205,11 @@ func newWebServer(e *Engine) http.Handler {
 	}))
 	mux.HandleFunc("POST /api/sdi/refresh", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
 		e.refreshSDI()
+		answer(w, nil)
+	}))
+	// Searches the OMT sources again (up to 3 s); the list arrives with the next state.
+	mux.HandleFunc("POST /api/omt/refresh", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
+		e.refreshOMT()
 		answer(w, nil)
 	}))
 	// One waiting request serves all pictures (a browser only opens a few connections per host): it answers as soon

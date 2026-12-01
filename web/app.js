@@ -1,5 +1,5 @@
 'use strict';
-// FastVideo Streamer interface: polls /api/state once a second, pictures from /api/previews.
+// FastVideo Sender interface: polls /api/state once a second, pictures from /api/previews.
 const $ = (s, r = document) => r.querySelector(s);
 let state = null;
 let editing = null; // tile index, or 'recv'
@@ -27,9 +27,8 @@ function duration(since) {
   return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 function sourceLabel(src) {
-  if (src === 'test') return 'Test pattern';
-  if (src === 'testi') return 'Test 1080i50';
-  if (src === 'black') return 'Test: black + silence';
+  if (src === 'chart') return `Test chart ${state?.chart_format || ''}`.trim();
+  if (src.startsWith('omt:')) return `OMT · ${src.slice(4)}`;
   const port = Number(src.split(':')[1]);
   const dev = (state?.sdi || []).find(d => d.port === port);
   return `SDI ${port}` + (dev ? ` · ${dev.name}` : '');
@@ -72,8 +71,8 @@ function renderSystem() {
   const s = state.sys;
   if (!s) return;
   $('#pCpu').innerHTML = head('CPU', `${s.cpu_name} · ${s.threads} threads`)
-    + `<div class="big">${num(s.cpu)} %<small>Streamer ${num(s.app_cpu, 1)} %</small></div>` + bar(s.cpu)
-    + sparkSvg([push('cpu', s.cpu), push('appcpu', s.app_cpu)], 100) + '<div class="line">solid: whole PC · dashed: Streamer · 60 s</div>';
+    + `<div class="big">${num(s.cpu)} %<small>Sender ${num(s.app_cpu, 1)} %</small></div>` + bar(s.cpu)
+    + sparkSvg([push('cpu', s.cpu), push('appcpu', s.app_cpu)], 100) + '<div class="line">solid: whole PC · dashed: Sender · 60 s</div>';
 
   // With several cards the one that does video work right now is shown, otherwise the first.
   const video = x => Math.max(x.enc, x.dec, 0);
@@ -94,7 +93,7 @@ function renderSystem() {
   const mem = s.mem_total ? 100 * s.mem_used / s.mem_total : 0;
   $('#pMem').innerHTML = head('RAM', `${gib(s.mem_total)} GB`)
     + `<div class="big">${gib(s.mem_used)} GB<small>${num(mem)} %</small></div>` + bar(mem)
-    + sparkSvg([push('mem', mem)], 100) + `<div class="line">Streamer ${num(s.app_mem / 2 ** 20)} MB (incl. media and window)</div>`;
+    + sparkSvg([push('mem', mem)], 100) + `<div class="line">Sender ${num(s.app_mem / 2 ** 20)} MB (incl. media and window)</div>`;
 
   const sending = state.tiles.filter(t => t.config.on && t.srt?.state === 'connected');
   const srtOut = sending.reduce((a, t) => a + t.srt.mbps, 0);
@@ -347,10 +346,19 @@ $('#recvBtn').onclick = async ev => {
 function outLabel(o) { if (o === 'none') return 'preview only'; if (o === 'omt') return 'OMT'; if (o.startsWith('hdmi:')) return `HDMI (display ${o.slice(5)})`; return sourceLabel(o).replace('SDI', 'SDI out'); }
 
 // Every refresh also adds one point to the history lines; two refreshes never run at once.
-let busy = false;
-async function refresh() {
-  if (busy) return;
-  busy = true;
+// refresh() always ends with a state read after the call: if a read is running already (the regular one), one more
+// follows it, shared by everyone who asks meanwhile. (Before 0.1.18 it returned at once, and whoever waited on it
+// after saving sometimes got the old state, e.g. the old test chart format in the open tile dialog.)
+let refreshRun = null, refreshNext = null;
+function refresh() {
+  if (!refreshRun) {
+    refreshRun = refreshOnce().finally(() => { refreshRun = null; });
+    return refreshRun;
+  }
+  if (!refreshNext) refreshNext = refreshRun.then(() => { refreshNext = null; return refresh(); });
+  return refreshNext;
+}
+async function refreshOnce() {
   try {
     state = await api('GET', '/api/state');
     const rateBox = $('#previewRate');
@@ -364,7 +372,6 @@ async function refresh() {
     renderProbe();
     renderProductions();
   } catch { $('#probeLine').textContent = 'Program not reachable'; }
-  finally { busy = false; }
 }
 
 // Pictures: one waiting request for all tiles (0..3 send, 4 receive), about 12.5 pictures per second each.
@@ -384,15 +391,32 @@ async function pollPreviews() {
 }
 
 // ---- settings dialog ----
+// inputs of a send tile: the test chart, the OMT sources found, the SDI inputs
+// OMT is always listed as a group: the sources found, a note while searching or when none is found, and an
+// entry for an address typed by hand (omt://host:port), for a source the search does not see.
+let omtSearching = false;
+const omtManual = 'omt-address';
 function fillSources(select, withTest) {
   select.innerHTML = '';
-  for (const d of state.sdi || []) select.appendChild(new Option(`SDI ${d.port} · ${d.name}`, `sdi:${d.port}`));
-  if (withTest) {
-    select.appendChild(new Option('Test pattern 720p50', 'test'));
-    select.appendChild(new Option('Test: 1080i50, field motion', 'testi'));
-    select.appendChild(new Option('Test: black 1080p50, silence', 'black'));
-  }
+  if (withTest) select.appendChild(new Option(sourceLabel('chart'), 'chart'));
+  const group = (label, items, none) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const [text, value] of items) g.appendChild(new Option(text, value));
+    if (!items.length && none) { const o = new Option(none, ''); o.disabled = true; g.appendChild(o); }
+    select.appendChild(g);
+    return g;
+  };
+  const omt = group('OMT', (state.omt || []).map(a => [`OMT · ${a}`, `omt:${a}`]), omtSearching ? 'searching the network …' : 'no OMT source found on the network');
+  omt.appendChild(new Option('OMT · address typed in …', omtManual));
+  group('SDI', (state.sdi || []).map(d => [`SDI ${d.port} · ${d.name}`, `sdi:${d.port}`]), 'no SDI input found');
 }
+function omtAddrShow() {
+  const manual = $('#srcSelect').value === omtManual;
+  $('#omtAddrRow').hidden = !manual;
+  if (manual && !$('#omtAddr').value) $('#omtAddr').focus();
+}
+$('#srcSelect').addEventListener('change', omtAddrShow);
 function openDialog(which) {
   editing = which;
   const f = $('#dlgForm');
@@ -416,8 +440,12 @@ function openDialog(which) {
   } else {
     c = state.tiles[which].config; hasPass = state.has_passphrase[which];
     $('#dlgTitle').textContent = `Send ${which + 1}`;
+    omtSearching = true;
     fillSources($('#srcSelect'), true);
-    if (![...f.source.options].some(o => o.value === c.source)) f.source.appendChild(new Option(c.source + ' (not found)', c.source));
+    if (![...f.source.options].some(o => o.value === c.source)) f.source.appendChild(new Option(sourceLabel(c.source) + ' (not found)', c.source));
+    $('#omtAddr').value = c.source.startsWith('omt:') ? c.source.slice(4) : '';
+    $('#omtAddrRow').hidden = true;
+    searchOmt(which);
     f.name.value = c.name; f.source.value = c.source; f.codec.value = c.codec; f.backend.value = c.backend; f.preset.value = c.preset || 'p4';
     f.resolution.value = String(c.resolution); f.kbps.value = c.kbps; f.cbr.checked = c.cbr !== false; f.sound.value = c.sound; f.akbps.value = String(c.akbps || 192);
   }
@@ -428,6 +456,17 @@ function openDialog(which) {
   f.passphrase.dataset.had = hasPass ? '1' : '';
   f.keylen.value = String(c.keylen || 16);
   $('#dlg').showModal();
+}
+// OMT sources come and go: each time a send dialog opens, search again (up to 3 s) and refill the input list.
+// The chosen input stays selected, also when it is not (or no longer) found.
+async function searchOmt(which) {
+  try { await api('POST', '/api/omt/refresh', {}); await refresh(); } catch { /* the list says what is known */ }
+  omtSearching = false;
+  if (editing !== which || !$('#dlg').open) return;
+  const select = $('#srcSelect'), keep = select.value;
+  fillSources(select, true);
+  if (![...select.options].some(o => o.value === keep)) select.appendChild(new Option(sourceLabel(keep) + ' (not found)', keep));
+  select.value = keep;
 }
 // Takes the default SRT target into the fields; Save keeps it.
 $('#useDefault').onclick = () => {
@@ -449,7 +488,13 @@ $('#dlgSave').onclick = async ev => {
     if (editing === 'recv') {
       await api('PUT', '/api/receiver', { ...srt, name: f.rname.value, output: f.output.value, decoder: f.decoder.value, omt_name: f.omt_name.value, keylen: Number(f.keylen.value) });
     } else {
-      await api('PUT', `/api/tiles/${editing + 1}`, { ...srt, name: f.name.value, source: f.source.value, codec: f.codec.value, backend: f.backend.value, preset: f.preset.value,
+      let source = f.source.value;
+      if (source === omtManual) {
+        const addr = $('#omtAddr').value.trim();
+        if (!addr) { $('#dlgErr').textContent = 'Type the OMT address, e.g. omt://192.168.1.20:6400'; $('#omtAddr').focus(); return; }
+        source = 'omt:' + addr;
+      }
+      await api('PUT', `/api/tiles/${editing + 1}`, { ...srt, name: f.name.value, source, codec: f.codec.value, backend: f.backend.value, preset: f.preset.value,
         resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
     }
     $('#dlg').close();
@@ -545,6 +590,148 @@ $('#helpOpen').onclick = async () => {
   } catch (e) { body.textContent = 'The help text could not be loaded: ' + e.message; }
 };
 $('#helpClose').onclick = () => $('#helpDlg').close();
+
+// ---- test chart window: one format for all tiles, the text of each send tile ----
+// Nothing counts until the button Save: it sends format, switch and all texts at once, so a running tile restarts only
+// once. Until then the window says «Not saved». Saved text sets fill the fields only.
+const chartFormats = ['1080i50', '1080p50', '1080i59.94', '1080p59.94', '1080i60', '1080p60'];
+const chartFields = [['title', 'Big line (e.g. the name of the line)'], ['subtitle', 'Second line'], ['feed', 'Top right, line 1'], ['program', 'Top right, line 2'], ['speech', 'Announcement (spoken in English)']];
+let chartTimer = null, chartDirty = false, chartBusy = false;
+// the message beside the title: a short note for 2 s, otherwise whether something is not saved yet
+function chartShowDirty() {
+  const m = $('#chartMsg');
+  m.textContent = chartDirty ? 'Not saved' : ''; m.className = 'chartMsg' + (chartDirty ? ' warn' : '');
+}
+function chartSay(text, bad, stay) {
+  const m = $('#chartMsg');
+  m.textContent = text; m.className = 'chartMsg' + (bad ? ' err' : '');
+  clearTimeout(chartTimer);
+  if (!stay) chartTimer = setTimeout(chartShowDirty, bad ? 4000 : 2000);
+}
+function chartMark(dirty) { chartDirty = dirty; $('#chartSave').disabled = !dirty || chartBusy; chartShowDirty(); }
+function chartFillSets(keep) {
+  const sel = $('#chartSetList'), sets = state.chart_sets || [];
+  sel.innerHTML = '';
+  if (!sets.length) { const o = new Option('none saved yet', ''); o.disabled = true; sel.appendChild(o); }
+  for (const s of sets) sel.appendChild(new Option(s.name, s.name));
+  if (keep && sets.some(s => s.name === keep)) sel.value = keep;
+  $('#chartSetLoad').disabled = $('#chartSetDelete').disabled = !sets.length;
+}
+function chartFieldsNow() {
+  return state.tiles.map((t, i) => Object.fromEntries(chartFields.map(([f]) => [f, $(`#chart${i}_${f}`).value])));
+}
+function chartBuild(mark) {
+  const sel = $('#chartFormat');
+  sel.innerHTML = '';
+  for (const f of chartFormats) sel.appendChild(new Option(f, f));
+  sel.value = state.chart_format || '1080i50';
+  $('#chartSpeech').checked = !!state.chart_speech;
+  const list = $('#chartList');
+  list.innerHTML = '';
+  state.tiles.forEach((t, i) => {
+    const c = t.config.chart || {};
+    const row = el('div', 'chartRow' + (i === mark ? ' mark' : ''));
+    const name = t.config.name && t.config.name !== `Send ${i + 1}` ? ' · ' + t.config.name : '';
+    const used = t.config.source === 'chart' ? ' · input is the test chart' : '';
+    const copy = i === 0 ? '<button type="button" class="ghost chartCopy" id="chartCopy" title="Put all fields of Send 1 into Send 2, 3 and 4 (then change what differs, and Save)">Copy to Send 2–4</button>' : '';
+    row.innerHTML = `<h3>Send ${i + 1} <span class="dim small">${esc(name + used)}</span>${copy}</h3><div class="formGrid">`
+      + chartFields.map(([f, label]) => `<label class="${f === 'title' || f === 'speech' ? 'wide' : ''}">${label}<input id="chart${i}_${f}" maxlength="${f === 'speech' ? 300 : 80}"${f === 'speech' ? ' placeholder="empty: title and subtitle"' : ''}></label>`).join('') + '</div>';
+    list.appendChild(row);
+    for (const [f] of chartFields) $(`#chart${i}_${f}`).value = c[f] || '';
+    row.addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.target.blur(); });
+  });
+  $('#chartCopy').onclick = () => {
+    for (let i = 1; i < state.tiles.length; i++) for (const [f] of chartFields) $(`#chart${i}_${f}`).value = $(`#chart0_${f}`).value;
+    chartLeadNow(); chartMark(true); chartSay('Send 1 copied to Send 2–4.');
+  };
+  chartFillSets();
+  chartLeadNow();
+  chartMark(false);
+}
+// Send 1 leads: typing in a field of Send 1 changes the same field of Send 2-4 as long as it still has the same text
+// as Send 1 had (a field changed on its own keeps its text).
+let chartLead = {};
+function chartLeadNow() { chartLead = Object.fromEntries(chartFields.map(([f]) => [f, $(`#chart0_${f}`).value])); }
+$('#chartList').addEventListener('input', ev => {
+  const m = /^chart0_(\w+)$/.exec(ev.target.id || '');
+  if (m && m[1] in chartLead) {
+    for (let i = 1; i < state.tiles.length; i++) {
+      const box = $(`#chart${i}_${m[1]}`);
+      if (box.value === chartLead[m[1]]) box.value = ev.target.value;
+    }
+    chartLead[m[1]] = ev.target.value;
+  }
+});
+// any change of a field, the format or the switch: not saved yet
+$('#chartList').addEventListener('input', () => chartMark(true));
+$('#chartFormat').onchange = () => chartMark(true);
+$('#chartSpeech').onchange = () => chartMark(true);
+// the Input list of an open tile dialog names the format: keep it in line
+function chartRelabel() { for (const o of $('#srcSelect').options) if (o.value === 'chart') o.text = sourceLabel('chart'); }
+$('#chartSave').onclick = async () => {
+  const body = { format: $('#chartFormat').value, speech: $('#chartSpeech').checked, tiles: chartFieldsNow() };
+  chartBusy = true; $('#chartSave').disabled = true;
+  if (body.speech) chartSay('Saving, making new announcements …', false, true);
+  try {
+    await api('PUT', '/api/chart', body);
+    await refresh();
+    chartBusy = false; chartMark(false); chartRelabel();
+    if (state.speech_error) chartSay(state.speech_error, true); else chartSay('Saved.');
+  } catch (e) { chartBusy = false; chartMark(true); chartSay(e.message, true); }
+};
+$('#chartSetLoad').onclick = () => {
+  const s = (state.chart_sets || []).find(x => x.name === $('#chartSetList').value);
+  if (!s) return;
+  s.tiles.forEach((c, i) => { for (const [f] of chartFields) $(`#chart${i}_${f}`).value = c[f] || ''; });
+  chartLeadNow();
+  $('#chartSetName').value = s.name;
+  chartMark(true);
+  chartSay(`«${s.name}» loaded, Save to use it.`);
+};
+$('#chartSetSave').onclick = async () => {
+  const name = $('#chartSetName').value.trim();
+  if (!name) { chartSay('Name for the text set?', true); $('#chartSetName').focus(); return; }
+  if ((state.chart_sets || []).some(s => s.name.toLowerCase() === name.toLowerCase()) && !confirm(`Replace the saved texts «${name}»?`)) return;
+  try { await api('PUT', '/api/chart/sets', { name, tiles: chartFieldsNow() }); await refresh(); chartFillSets(name); chartSay(`Texts kept as «${name}».`); }
+  catch (e) { chartSay(e.message, true); }
+};
+$('#chartSetDelete').onclick = async () => {
+  const name = $('#chartSetList').value;
+  if (!name || !confirm(`Delete the saved texts «${name}»?`)) return;
+  try { await api('DELETE', `/api/chart/sets?name=${encodeURIComponent(name)}`); await refresh(); chartFillSets(); chartSay(`«${name}» deleted.`); }
+  catch (e) { chartSay(e.message, true); }
+};
+function chartOpenWindow(mark) {
+  const dlg = $('#chartDlg');
+  dlg.style.margin = dlg.style.left = dlg.style.top = dlg.style.right = dlg.style.bottom = '';
+  chartBuild(mark);
+  dlg.showModal();
+  if (mark != null) { const box = $(`#chart${mark}_title`); box.scrollIntoView({ block: 'nearest' }); box.focus(); }
+}
+$('#chartOpen').onclick = () => chartOpenWindow(null);
+$('#chartPick').onclick = () => chartOpenWindow(typeof editing === 'number' ? editing : null);
+// closing with changes not saved asks first (also Esc)
+function chartMayClose() { return !chartDirty || confirm('The changes are not saved. Close without saving?'); }
+$('#chartClose').onclick = () => { if (chartMayClose()) $('#chartDlg').close(); };
+$('#chartDlg').addEventListener('cancel', ev => { if (!chartMayClose()) ev.preventDefault(); });
+// the window moves with its title bar
+{
+  const dlg = $('#chartDlg'), bar = $('.chartDrag');
+  bar.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('button')) return;
+    const r = dlg.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+    // with fixed left/top and no right/bottom the window keeps its size while it moves
+    dlg.style.margin = '0'; dlg.style.right = 'auto'; dlg.style.bottom = 'auto'; dlg.style.left = r.left + 'px'; dlg.style.top = r.top + 'px';
+    bar.setPointerCapture(ev.pointerId);
+    const move = e => {
+      dlg.style.left = Math.max(0, Math.min(innerWidth - 80, e.clientX - dx)) + 'px';
+      dlg.style.top = Math.max(0, Math.min(innerHeight - 40, e.clientY - dy)) + 'px';
+    };
+    const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+  });
+}
 
 // Date and time under the version, as in the other programs.
 function tickClock() {

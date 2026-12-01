@@ -138,12 +138,12 @@ dialog { background: var(--card); color: var(--text); border: 2px solid var(--ri
 .helpBody .warnBox h3 { margin-top: 10px; color: var(--wait-text); }
 @media (max-width: 900px) { .helpCols { grid-template-columns: 1fr; } .helpBody dl { grid-template-columns: 1fr; } }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
-.formGrid.three { grid-template-columns: 2fr 1fr 1fr; }
+.formGrid.three { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
 .portRow { display: flex; gap: 8px; align-items: flex-end; }
 .portRow label { flex: 1; min-width: 0; }
 .portRow input { width: 100%; }
 .portRow button { white-space: nowrap; }
-.formGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-top: 10px; }
+.formGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; margin-top: 10px; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 13px; }
 input, select { font: inherit; background: #0e1830; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; align-self: end; padding-bottom: 7px; color: var(--text); }
@@ -151,3 +151,33 @@ label.check input { width: 16px; height: 16px; margin: 0; }
 .dlgFoot { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
 .dlgFoot .err { flex: 1; font-size: 13px; min-height: 1.2em; }
 .kpi.reset { cursor: pointer; user-select: none; }
+
+/* ---- test chart window: format for all tiles, text per tile; movable by its title bar ---- */
+#chartDlg { width: min(1000px, 96vw); max-height: 92vh; padding: 0; }
+#chartDlg[open] { display: flex; flex-direction: column; }
+.chartDrag { cursor: move; user-select: none; }
+.chartDrag button { cursor: pointer; }
+.chartBar { display: flex; gap: 14px; align-items: flex-end; padding: 10px 18px 0; }
+.chartBar label { width: 180px; }
+.chartBar label.chartSpeech { width: auto; padding-bottom: 7px; white-space: nowrap; }
+.chartBar .chartGap { flex: 1; }
+.chartBar label.chartSetPick { width: 200px; }
+.chartBar label.chartSetName { width: 170px; }
+.chartBar button { white-space: nowrap; }
+/* beside the window title: notes and «Not saved», one line, never moves anything */
+.chartDrag h2 { flex: none; }
+.chartMsg { flex: 1; min-width: 0; margin: 0 14px; font-size: 13px; color: var(--ok-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.chartMsg.err { color: var(--bad); }
+.chartMsg.warn { color: var(--wait-text); font-weight: 600; }
+.chartDrag #chartSave { margin-right: 8px; }
+.chartList { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 18px; }
+.chartHint { padding: 0 18px 10px; margin: 0; }
+.chartRow { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #16233f; }
+.chartRow.mark { border-color: var(--edge); }
+.chartRow h3 { font-size: 14px; margin: 0; display: flex; align-items: center; gap: 6px; height: 20px; }
+.chartRow h3 .chartCopy { margin-left: 12px; padding: 0 10px; height: 20px; font-size: 12px; line-height: 18px; }
+.chartRow .formGrid { margin-top: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.chartRow .wide { grid-column: 1 / -1; }
+@media (max-width: 900px) { .chartList { grid-template-columns: 1fr; } }
+/* the send/receive settings window: wide enough for Input + «Test chart …» side by side */
+#dlg { width: min(780px, 96vw); }
