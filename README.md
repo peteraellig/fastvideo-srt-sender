@@ -12,7 +12,7 @@ The fastvideo SRT package includes three Windows applications. The bridge routes
 
 Windows SRT streaming encoder for up to four SDI or OMT send streams and one SDI or OMT receive (return)
 
-Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.
+Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.  
 Using the cog icon in the top right-hand corner of each transmitter tile, you can select the input source (the available SDI and OMT sources are displayed).  
 You can select the audio track: 8 channels/16 channels/stereo groups 1–4/mono tracks 1–8. All audio channels are transmitted in 8 synchronised stereo groups. The bitrate can be selected for each stereo group.  
 True CBR is built in, i.e. when a still image or black screen is transmitted, the bitrate remains constant. Many cheaper hardware encoders or other software products do not always handle this correctly, which then causes errors in professional decoders.  
