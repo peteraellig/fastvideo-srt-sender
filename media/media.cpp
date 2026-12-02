@@ -721,9 +721,9 @@ int main(int,char**){
                 if(k=="--source")source=v;else if(k=="--stream")tiles.push_back(parseTile(v));
                 else if(k=="--chart-format")chart.format=v;else if(k=="--chart-title")chart.title=v;else if(k=="--chart-subtitle")chart.subtitle=v;
                 else if(k=="--chart-feed")chart.feed=v;else if(k=="--chart-program")chart.program=v;else if(k=="--chart-speech")chart.speech=v;
-                else if(k=="--chart-track"){ // N=WAV, N 3..8
+                else if(k=="--chart-track"){ // N=WAV, N 3..16
                     const auto eq=v.find('=');const int n=eq==std::string::npos?0:std::atoi(v.substr(0,eq).c_str());
-                    if(n<3||n>8)throw std::runtime_error("--chart-track needs N=WAV with N 3..8");
+                    if(n<3||n>16)throw std::runtime_error("--chart-track needs N=WAV with N 3..16");
                     chart.track[n-1]=v.substr(eq+1);}
                 else throw std::runtime_error("unknown argument "+k);}
             if(source.empty()||tiles.empty())throw std::runtime_error("--send needs --source and at least one --stream");

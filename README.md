@@ -1,4 +1,4 @@
-# fastvideo SRT sender 0.1.25
+# fastvideo SRT sender 0.1.26
 
 Audio meters update with each preview frame. With the preview disabled, they update once per second.
 
@@ -22,7 +22,7 @@ Built-in **test pattern** with text-to-speech function. The first stereo track p
 
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 0.1.25](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.1.25). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 0.1.26](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.1.26). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
 3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT input or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
 4. To receive a return stream, configure the listener connection on the receive tile and select SDI or Open Media Transport (OMT) as the output.
@@ -45,7 +45,7 @@ On 64-bit Windows, install the Go version listed in [go.mod](go.mod), MSVC with 
 ./build.ps1
 ```
 
-For spoken test-chart announcements, extract [the Piper package](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.25/fastvideo-piper.zip) into `third_party` so that `third_party/piper/piper.exe` is present before building the installer.
+For spoken test-chart announcements, extract [the Piper package](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/fastvideo-piper.zip) into `third_party` so that `third_party/piper/piper.exe` is present before building the installer.
 
 The executables are written to `bin`. To build the Windows installer, install Inno Setup and run `./installer/build-setup.ps1`.
 
@@ -53,4 +53,4 @@ The executables are written to `bin`. To build the Windows installer, install In
 
 The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. OMT and other bundled components have their own [licence notices](licenses/).
 
-For the 9 November 2026 FFmpeg build, the release includes the [FFmpeg source code](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.25/FFmpeg-a35157abb9-source.zip) and the [BtbN build scripts](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.25/FFmpeg-Builds-c9fe511406-source.zip), including patches and source locations for dependencies. The [build details](third_party/ffmpeg/BUILD.txt) list the configuration and SHA-256 checksums for all five FFmpeg DLLs.
+For the 9 November 2026 FFmpeg build, the release includes the [FFmpeg source code](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-a35157abb9-source.zip) and the [BtbN build scripts](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-Builds-c9fe511406-source.zip), including patches and source locations for dependencies. The [build details](third_party/ffmpeg/BUILD.txt) list the configuration and SHA-256 checksums for all five FFmpeg DLLs.

@@ -99,22 +99,25 @@ func (e *Engine) chartArgs(i int) []string {
 			e.speakLater(text)
 		}
 	}
-	// channels 3-8: "This is track N." each in its own loop; only when all six are there (one restart, not six)
+	// channels 3-16: "This is track N." each in its own loop; only when all 14 are there (one restart, not 14)
 	var tracks []string
-	for n := 3; n <= 8; n++ {
+	for n := 3; n <= chartLastTrack; n++ {
 		if wav := cachedSpeech(trackText(n)); wav != "" {
 			tracks = append(tracks, "--chart-track", fmt.Sprintf("%d=%s", n, wav))
 		} else {
 			e.speakLater(trackText(n))
 		}
 	}
-	if len(tracks) == 12 {
+	if len(tracks) == 2*(chartLastTrack-2) {
 		args = append(args, tracks...)
 	}
 	return args
 }
 
-// trackText is what channel n (3-8) of the test chart says, followed by 1 s silence, in a loop.
+// chartLastTrack: channels 3..chartLastTrack of the test chart speak their number (the chart has 16 channels).
+const chartLastTrack = 16
+
+// trackText is what channel n (3-16) of the test chart says, followed by 1 s silence, in a loop.
 func trackText(n int) string { return fmt.Sprintf("This is track %d.", n) }
 
 // ChartSettings is everything the test chart window saves with its button Save.
@@ -142,7 +145,7 @@ func (e *Engine) setChart(s ChartSettings) error {
 				texts = append(texts, text)
 			}
 		}
-		for n := 3; n <= 8; n++ {
+		for n := 3; n <= chartLastTrack; n++ {
 			texts = append(texts, trackText(n))
 		}
 		for _, text := range texts {

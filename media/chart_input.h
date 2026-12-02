@@ -8,8 +8,8 @@
 // strip rows (400 phases, prepared once), the clock digits (11 sprites, prepared once) and, at midnight, the date line
 // are written. Interlaced: each field shows the strip at its own instant (upper field first).
 // Sound, 16 channels: on channels 1+2 the announcement (a WAV file rendered by Piper, if given; peak -6 dBFS) and 1 s
-// silence, then 1 kHz at -18 dBFS: both 3 s, left 2 s, right 2 s, silence 1 s; then again. Channels 3-8: "This is
-// track N" (WAV files, peak -6 dBFS), 1 s silence, each in its own loop. Channels 9-16 silent.
+// silence, then 1 kHz at -18 dBFS: both 3 s, left 2 s, right 2 s, silence 1 s; then again. Channels 3-16: "This is
+// track N" (WAV files, peak -6 dBFS), 1 s silence, each in its own loop.
 #pragma once
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "msimg32.lib")
@@ -20,7 +20,7 @@ struct ChartSetup {
     std::string format = "1080i50";
     std::string title, subtitle, feed, program;
     std::string speech;   // WAV file of the announcement, empty: tone only
-    std::string track[8]; // WAV files for channels 3-8 (index 2-7), empty: silent
+    std::string track[16]; // WAV files for channels 3-16 (index 2-15), empty: silent
 };
 
 class ChartInput : public MediaInput {
@@ -45,7 +45,7 @@ class ChartInput : public MediaInput {
     int64_t frameNo = 0;
     bool audioNext = false;
     std::vector<float> speech;   // the announcement at 48 kHz, mono
-    std::vector<float> track[8]; // channels 3-8 (index 2-7): "This is track N" at 48 kHz
+    std::vector<float> track[Channels]; // channels 3-16 (index 2-15): "This is track N" at 48 kHz
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     std::chrono::system_clock::time_point wallStart = std::chrono::system_clock::now();
 
@@ -269,7 +269,7 @@ public:
         master.resize(size_t(W) * 2 * H);
         convert(0, 0, W, H, master.data(), W * 2);
         if (!c.speech.empty()) speech = loadWav(c.speech);
-        for (int ch = 2; ch < 8; ++ch)
+        for (int ch = 2; ch < Channels; ++ch)
             if (!c.track[ch].empty()) track[ch] = loadWav(c.track[ch]);
         std::cerr << "CHART_INPUT " << formatName << " speech " << double(speech.size()) / 48000.0 << " s\n";
     }
@@ -354,8 +354,8 @@ public:
                 if (left) audio.audio[i] = v;
                 if (right) audio.audio[size_t(count) + i] = v;
             }
-            // channels 3-8: "This is track N", 1 s silence, again (each its own loop)
-            for (int ch = 2; ch < 8; ++ch) {
+            // channels 3-16: "This is track N", 1 s silence, again (each its own loop)
+            for (int ch = 2; ch < Channels; ++ch) {
                 const auto& clip = track[ch];
                 if (clip.empty()) continue;
                 const int64_t loop = int64_t(clip.size()) + 48000;
