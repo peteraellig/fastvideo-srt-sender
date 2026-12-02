@@ -194,6 +194,8 @@ type mediaProcess struct {
 	status json.RawMessage
 	jpeg   []byte
 	seq    uint64 // number of the picture in jpeg
+	levels json.RawMessage // sound peaks since the picture before (kind 4, sent right before each picture)
+	pictureLevels json.RawMessage // the levels that came with the picture in jpeg
 	err    string
 	quit   chan struct{}
 	done   chan struct{}
@@ -230,11 +232,11 @@ func (m *mediaProcess) setStdin(w io.WriteCloser) {
 	m.inMu.Unlock()
 }
 
-// picture returns the latest preview and its number.
-func (m *mediaProcess) picture() ([]byte, uint64) {
+// picture returns the latest preview, its number and the sound levels that came with it.
+func (m *mediaProcess) picture() ([]byte, uint64, json.RawMessage) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.jpeg, m.seq
+	return m.jpeg, m.seq, m.pictureLevels
 }
 
 // Numbers rise across all processes, also after a restart. previewWait is closed and replaced on every picture.
@@ -388,8 +390,13 @@ func (m *mediaProcess) read(r *bufio.Reader) error {
 		case 2:
 			m.mu.Lock()
 			m.jpeg, m.seq = data, previewNumber.Add(1)
+			m.pictureLevels, m.levels = m.levels, nil
 			m.mu.Unlock()
 			previewArrived()
+		case 4:
+			m.mu.Lock()
+			m.levels = data
+			m.mu.Unlock()
 		case 3:
 			m.mu.Lock()
 			m.status = data

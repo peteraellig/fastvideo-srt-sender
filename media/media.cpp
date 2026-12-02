@@ -343,6 +343,19 @@ static void shrinkUyvy(const uint8_t* src,int stride,int sw,int sh,AVFrame* f){
             for(int x=0;x<W/2;++x){int sx=int(int64_t(x*2)*sw/W)&~1;u[x]=lut[1][(a[sx*2]+b[sx*2]+1)/2];v[x]=lut[1][(a[sx*2+2]+b[sx*2+2]+1)/2];}}
     }
 }
+// Sound level at the pace of the preview: highest level of each channel since the last preview picture. Sent as
+// kind 4 (JSON list of dBFS, -100 = silent) right before every preview JPEG of a send process, so the interface moves
+// the bars with the picture instead of once a second. 1.5 s without sound = empty list. (As FastVideo Receiver 0.1.15.)
+static std::mutex fastMu;static float fastPeak[64]={};static int fastChannels=0;static int64_t fastSoundMs=-100000;
+static int64_t steadyMs(){return int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
+static void fastLevels(const float* blockPeak,int first,int count,int total){
+    std::lock_guard l(fastMu);for(int c=0;c<count&&first+c<64;++c)fastPeak[first+c]=std::max(fastPeak[first+c],blockPeak[c]);
+    fastChannels=std::min(total,64);fastSoundMs=steadyMs();}
+static void emitFastLevels(){
+    std::string s="[";{std::lock_guard l(fastMu);const int total=steadyMs()-fastSoundMs>1500?0:fastChannels;
+        for(int c=0;c<total;++c){if(c)s+=',';s+=std::to_string(fastPeak[c]>0.00001f?std::lround(20*std::log10(fastPeak[c])):-100);}
+        std::fill(std::begin(fastPeak),std::end(fastPeak),0.0f);}
+    s+="]";emitJson(4,0,s);}
 class PreviewWorker {
     std::mutex m;std::condition_variable cv;Shared next;bool stop=false;std::thread thread;
     std::chrono::steady_clock::time_point last{};
@@ -362,7 +375,7 @@ private:
             av_frame_make_writable(f);
             // interlaced: first field only (no comb)
             shrinkUyvy(p->video.data(),inter?v.Stride*2:v.Stride,v.Width,inter?v.Height/2:v.Height,f);f->pts++;
-            if(avcodec_send_frame(c,f)<0)continue;while(avcodec_receive_packet(c,pkt)==0){emit(2,0,pkt->data,size_t(pkt->size));av_packet_unref(pkt);}
+            if(avcodec_send_frame(c,f)<0)continue;while(avcodec_receive_packet(c,pkt)==0){emitFastLevels();emit(2,0,pkt->data,size_t(pkt->size));av_packet_unref(pkt);}
         }
         av_frame_free(&f);avcodec_free_context(&c);av_packet_free(&pkt);
     }
@@ -455,7 +468,9 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
             auto p=std::make_shared<InputPacket>();p->frame=*f;
             if(f->Type==OMTFrameType_Video){p->video.assign((const uint8_t*)f->Data,(const uint8_t*)f->Data+size_t(f->Stride)*f->Height);w=f->Width;h=f->Height;n=f->FrameRateN;d=f->FrameRateD;inter=f->Flags&OMTVideoFlags_Interlaced;lastVideo=std::chrono::steady_clock::now();++videoFrames;}
             else if(f->Type==OMTFrameType_Audio){p->audio.assign((const float*)f->Data,(const float*)f->Data+size_t(f->SamplesPerChannel)*f->Channels);
-                soundChannels=std::min(f->Channels,32);for(int c=0;c<soundChannels;++c){const float* x=p->audio.data()+size_t(c)*f->SamplesPerChannel;for(int i=0;i<f->SamplesPerChannel;++i)peak[c]=std::max(peak[c],std::fabs(x[i]));}}
+                soundChannels=std::min(f->Channels,32);float block[32]={};
+                for(int c=0;c<soundChannels;++c){const float* x=p->audio.data()+size_t(c)*f->SamplesPerChannel;for(int i=0;i<f->SamplesPerChannel;++i)block[c]=std::max(block[c],std::fabs(x[i]));peak[c]=std::max(peak[c],block[c]);}
+                fastLevels(block,0,soundChannels,soundChannels);}
             else continue;
             p->frame.Data=nullptr;if(f->Type==OMTFrameType_Video)p->gpuSlot=std::make_shared<gpu::Slot>();Shared shared=p;
             for(auto& wk:workers)wk->push(shared);

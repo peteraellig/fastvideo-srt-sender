@@ -358,6 +358,8 @@ type Preview struct {
 	Index int    `json:"i"`
 	Seq   uint64 `json:"seq"`
 	JPEG  []byte `json:"jpg"` // base64 in the answer
+	// sound peaks of each channel since the picture before (dBFS, -100 = silent), so the bars move with the picture
+	Levels json.RawMessage `json:"levels,omitempty"`
 }
 
 // newPreviews returns the pictures that are newer than what the interface has.
@@ -374,8 +376,8 @@ func (e *Engine) newPreviews(have [5]uint64) []Preview {
 		if m == nil {
 			continue
 		}
-		if jpeg, seq := m.picture(); jpeg != nil && seq != have[i] {
-			list = append(list, Preview{i, seq, jpeg})
+		if jpeg, seq, levels := m.picture(); jpeg != nil && seq != have[i] {
+			list = append(list, Preview{i, seq, jpeg, levels})
 		}
 	}
 	return list
