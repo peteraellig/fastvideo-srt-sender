@@ -18,7 +18,9 @@ Built-in **test pattern** with text-to-speech function. The first stereo track p
 
 ![Main window of fastvideo SRT sender](logo/sender.png)
 
-## 4K operation
+## 4K operation  
+
+If you want to stream two UHD channels, each with a video bitrate of 30 Mbit/s, plan for at least 105 Mbit/s of continuously available upload bandwidth, based on approximately 35 Mbit/s gross per channel and a 50% reserve for SRT. If you broadcast one UHD channel at 30 Mbit/s and three HD channels at 10 Mbit/s each simultaneously, that results in a video bitrate of 60 Mbit/s and, with comparable overhead, a gross rate of about 70 Mbit/s. For a typical asymmetric home connection, we recommend a line with 2,500 Mbit/s download and 250 Mbit/s upload speeds. 
 
 The sender and receiver now use Haivision libsrt. The previous gosrt transport did not consistently deliver the required picture quality at 4K bitrates. The bridge used in these tests also runs libsrt and includes additional improvements for 4K.  
 For 4K productions, we recommend to use only one UHD channel per setup. Set **Video bitrate** to at least **25,000 kbit/s (25 Mbit/s)** per UHD channel and **SRT latency** to **more than 300 ms**.  
@@ -27,7 +29,7 @@ Two UHD channels were tested at up to 60p through the full **Sender â†’ Bridge â
 | Test system | Observed performance |
 | --- | --- |
 | Core i9 X-series with Quadro RTX 4000 | Two UHD channels reached the GPU's limit. An RTX 50-series card may handle more channels. That configuration has yet to be tested. |
-| Core i7-12700 with Intel Arc B580 | Four channels ran well. Two simultaneous UHD channels are an estimate for this card and still need verification. |
+| Core i7-12700 with Intel Arc B580 | Four channels ran well. Two simultaneous UHD channels are an possible for this card. |
 
 ## Install and start your first stream
 
