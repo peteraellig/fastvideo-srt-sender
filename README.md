@@ -1,4 +1,4 @@
-# fastvideo SRT sender 0.2.8 (4K ready)  
+# fastvideo SRT sender 0.2.8 (up to 4K)  
 
 Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for an overview of the package.
 
