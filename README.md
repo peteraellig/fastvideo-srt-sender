@@ -29,7 +29,7 @@ Two UHD channels were tested at up to 60p through the full **Sender â†’ Bridge â
 | Test system | Observed performance |
 | --- | --- |
 | Core i9 X-series with Quadro RTX 4000 | Two UHD channels reached the GPU's limit. An RTX 50-series card may handle more channels. That configuration has yet to be tested. |
-| Core i7-12700 with Intel Arc B580 | Four channels ran well. Two simultaneous UHD channels are an possible for this card. |
+| Core i7-12700 with Intel Arc B580 | Four channels ran well. Two simultaneous UHD channels are possible for this card. |
 
 ## Install and start your first stream
 
