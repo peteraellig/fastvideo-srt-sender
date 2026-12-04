@@ -1,6 +1,4 @@
-# fastvideo SRT sender 0.2.8
-
-Audio meters update with each preview frame. With the preview disabled, they update once per second.
+# fastvideo SRT sender 0.2.8 (4K ready)  
 
 Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for an overview of the package.
 
@@ -22,10 +20,8 @@ Built-in **test pattern** with text-to-speech function. The first stereo track p
 
 ## 4K operation
 
-The sender and receiver now use Haivision libsrt. The previous gosrt transport did not consistently deliver the required picture quality at 4K bitrates. The bridge used in these tests also runs libsrt and includes additional improvements for 4K.
-
-For production, we recommend one UHD channel per setup. Set **Video bitrate** to at least **25,000 kbit/s (25 Mbit/s)** per UHD channel and **SRT latency** to **more than 300 ms**.
-
+The sender and receiver now use Haivision libsrt. The previous gosrt transport did not consistently deliver the required picture quality at 4K bitrates. The bridge used in these tests also runs libsrt and includes additional improvements for 4K.  
+For production, we recommend to use only one UHD channel per setup. Set **Video bitrate** to at least **25,000 kbit/s (25 Mbit/s)** per UHD channel and **SRT latency** to **more than 300 ms**.  
 Two UHD channels were tested at up to 60p through the full **Sender → Bridge → Receiver** chain, with both return channels running in HD. GPU capacity was the first limit in these tests.
 
 | Test system | Observed performance |
