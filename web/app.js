@@ -29,12 +29,33 @@ function duration(since) {
 function sourceLabel(src) {
   if (src === 'chart') return `Test chart ${state?.chart_format || ''}`.trim();
   if (src.startsWith('omt:')) return `OMT · ${src.slice(4)}`;
+  if (src.startsWith('ndi:')) return `NDI · ${src.slice(4)}`;
   const port = Number(src.split(':')[1]);
   const dev = (state?.sdi || []).find(d => d.port === port);
   return `SDI ${port}` + (dev ? ` · ${dev.name}` : '');
 }
 
 // ---- sound choices ----
+// receiving tile (0.2.8): what goes to the output; the level bars still show every received channel
+const recvSoundChoices = [
+  ['', [['all', 'All received channels']]],
+  ['One stereo group', Array.from({ length: 8 }, (_, k) => [`pair${k + 1}`, `Group ${k + 1} · channels ${2 * k + 1}+${2 * k + 2}`])],
+  ['One channel, left and right', Array.from({ length: 16 }, (_, k) => [`mono${k + 1}`, `Channel ${k + 1} on both`])],
+];
+function recvSoundLabel(s) { for (const [, list] of recvSoundChoices) for (const [v, label] of list) if (v === s) return label; return s; }
+function recvSent(s) {
+  let m;
+  if ((m = /^pair(\d+)$/.exec(s || ''))) return new Set([2 * m[1] - 1, 2 * m[1]]);
+  if ((m = /^mono(\d+)$/.exec(s || ''))) return new Set([Number(m[1])]);
+  return new Set();
+}
+{
+  const select = $('#recvSoundSelect');
+  for (const [group, list] of recvSoundChoices) {
+    const box = group ? select.appendChild(Object.assign(document.createElement('optgroup'), { label: group })) : select;
+    for (const [v, label] of list) box.appendChild(new Option(label, v));
+  }
+}
 const soundChoices = [
   ['All channels', [['all8', 'All 8 channels (4 stereo tracks)'], ['all16', 'All 16 channels (8 stereo tracks)']]],
   ['One stereo pair', [['pair1', 'Pair 1+2'], ['pair2', 'Pair 3+4'], ['pair3', 'Pair 5+6'], ['pair4', 'Pair 7+8']]],
@@ -195,7 +216,7 @@ function setBars(box, lv, count, framed) {
 }
 // Sound levels at the pace of the preview pictures (they come with each picture). A bar falls back slowly
 // (24 dB per second) like a peak meter, so it does not flicker. Without pictures: the status (once a second).
-const fast = Array.from({ length: 4 }, () => ({ db: [], t: 0 }));
+const fast = Array.from({ length: 5 }, () => ({ db: [], t: 0 })); // 0..3 send tiles, 4 receive tile
 function takeFast(i, lv) {
   const f = fast[i], now = performance.now(), dt = f.t ? (now - f.t) / 1000 : 1;
   f.db = lv.map((v, k) => { const fall = (f.db[k] ?? -100) - 24 * dt; return v >= fall || fall < -60 ? v : fall; });
@@ -245,7 +266,7 @@ function renderTile(i) {
   setFacts($('.facts', box), [
     ['Input', inp ? (inp.signal ? `${format(inp)} · ${num(inp.fps, 1)} fps` : 'no signal') : '–'],
     ['Output', m && m.out ? m.out : res],
-    ['Codec', `${codecName(c.codec)} · ${c.cbr ? 'CBR' : 'VBR'}`],
+    ['Codec', `${codecName(c.codec)} · ${c.cbr ? 'CBR' : 'VBR'} · ${keyframesText(c.keyframes)}`],
     ['Encoder', t.encoder ? backendName[t.encoder] || t.encoder : c.backend],
     ['Video', `${num(c.kbps)} kbit/s`],
     ['TS rate', c.cbr ? `${num(nominal, 2)} Mbit/s fixed` : 'variable'],
@@ -263,7 +284,7 @@ function renderTile(i) {
     ['Reported lost', s ? num(s.lost) : '–'],
     ['SRT drops', s ? num(s.drops) : '–'],
     ['Send buffer', live ? `${num(s.buf_ms)} ms` : '–'],
-    ['Pacer', live && c.cbr ? `${num(s.pace_ms)} ms` : '–'],
+    ['Send limit', live ? `${num(s.max_mbps, 1)} Mbit/s` : '–'],
     ['Overflow', s ? num(s.overflow) : '–'],
   ]);
   $('.msg', box).textContent = c.on ? (t.error || (s && !live ? s.error : '') || '') : '';
@@ -304,15 +325,25 @@ function outputText(r, m) {
   if (!o) return outLabel(r.output) + (r.output.startsWith('hdmi:') ? ' (not yet available)' : '');
   if (o.problem) return `${o.target}: ${o.problem}`;
   if (o.kind === 'sdi') return `${o.target} · ${o.mode || 'waiting for the picture'}`;
-  return `OMT ${o.target}` + (o.mode ? ` · ${o.mode}` : '') + ` · ${o.connections} connection(s)`;
+  return `${o.kind === 'ndi' ? 'NDI' : 'OMT'} ${o.target}` + (o.mode ? ` · ${o.mode}` : '') + ` · ${o.connections} connection(s)`;
 }
 // SDI counters of the card and the playout; they count since the output started.
 function outputDetail(m) {
   const o = m && m.output;
   if (!o) return '–';
   const convert = ` · convert ${num(m.convert_ms, 1)} ms`;
-  if (o.kind === 'omt') return `${num(o.pictures)} pictures sent · ${num(o.errors)} errors` + convert;
+  if (o.kind === 'omt' || o.kind === 'ndi') return `${num(o.pictures)} pictures sent · ${num(o.errors)} errors` + convert;
   return `late ${num(o.late)} · dropped ${num(o.dropped)} · repeated ${num(o.repeated)} · black ${num(o.black)} · silent samples ${num(o.silent)} · resyncs ${num(o.resyncs)} · sound wait ${num(o.sound_wait_ms)} ms` + convert;
+}
+// received sound (0.2.8, as in the receiver): one bar per channel; framed: the channels going to the output
+function drawRecvLevels() {
+  const v = state.recv, m = v.media, s = v.srt, live = s && s.state === 'connected';
+  const lv = live ? levelsOf(4, (m && m.levels) || []) : [];
+  const box = $('#recvLevels');
+  box.title = lv.length ? `Received sound: ${lv.length} channel${lv.length > 1 ? 's' : ''}, peak of each` : 'No sound received';
+  if (lv.length) { setBars(box, lv, lv.length, recvSent(state.receiver.sound)); return; }
+  const text = v.on && live ? 'no sound' : '';
+  if (!box.classList.contains('none') || box.textContent !== text) { box.classList.add('none'); box.innerHTML = `<p>${text}</p>`; }
 }
 function renderReceiver() {
   const r = state.receiver, v = state.recv, m = v.media, s = v.srt, live = s && s.state === 'connected';
@@ -335,10 +366,11 @@ function renderReceiver() {
   ]);
   const hist = push('recv', v.on ? (live ? s.mbps : 0) : null);
   $('#recvSpark').innerHTML = polyline(hist, peak(1, hist) * 1.3);
+  drawRecvLevels();
   setFacts($('#recvFacts'), [
     ['Picture', m && m.signal ? `${codecName(m.codec)} ${format(m)} · ${m.width}x${m.height}` : '–'],
     ['Decoder', m ? decoderLabel[m.decoder] || m.decoder || '–' : r.decoder],
-    ['Audio', m && m.audio ? m.audio : '–'],
+    ['Audio', (m && m.audio ? m.audio : '–') + (r.sound && r.sound !== 'all' ? ` → ${recvSoundLabel(r.sound).replace(/ · .*/, '')}` : '')],
     ['Frames', m ? num(m.frames) : '–'],
     ['Stream ID', r.streamid || '–'],
     ['Latency', `${num(r.latency)} ms`],
@@ -366,7 +398,7 @@ $('#recvBtn').onclick = async ev => {
   catch (e) { $('#recvMsg').textContent = e.message; }
   finally { ev.target.disabled = false; }
 };
-function outLabel(o) { if (o === 'none') return 'preview only'; if (o === 'omt') return 'OMT'; if (o.startsWith('hdmi:')) return `HDMI (display ${o.slice(5)})`; return sourceLabel(o).replace('SDI', 'SDI out'); }
+function outLabel(o) { if (o === 'none') return 'preview only'; if (o === 'omt') return 'OMT'; if (o === 'ndi') return 'NDI'; if (o.startsWith('hdmi:')) return `HDMI (display ${o.slice(5)})`; return sourceLabel(o).replace('SDI', 'SDI out'); }
 
 // Every refresh also adds one point to the history lines; two refreshes never run at once.
 // refresh() always ends with a state read after the call: if a read is running already (the regular one), one more
@@ -388,7 +420,7 @@ async function refreshOnce() {
     if (document.activeElement !== rateBox) rateBox.value = String(state.preview_fps);
     for (const [box, value] of [[$('#defHost'), state.default_host], [$('#defPort'), state.default_port], [$('#defLatency'), state.default_latency]])
       if (document.activeElement !== box && !box.dataset.bad) box.value = value;
-    $('#credit').textContent = `Version ${state.version} | Peter Aellig`;
+    $('#credit').textContent = `Version ${state.version}${state.srt_version ? ' | libsrt ' + state.srt_version : ''} | Peter Aellig`;
     for (let i = 0; i < 4; i++) renderTile(i);
     renderSystem();
     renderReceiver();
@@ -406,7 +438,7 @@ async function pollPreviews() {
     const list = await api('GET', `/api/previews?have=${have.join(',')}`);
     for (const p of list) {
       have[p.i] = p.seq;
-      if (p.levels && state && p.i < 4) { takeFast(p.i, p.levels); drawSendLevels(p.i); }
+      if (p.levels && state) { takeFast(p.i, p.levels); p.i < 4 ? drawSendLevels(p.i) : drawRecvLevels(); }
       const wanted = state && (p.i < 4 ? state.tiles[p.i].preview : state.recv.preview);
       if (wanted && state.preview_fps !== 0) pictureOf(p.i).src = 'data:image/jpeg;base64,' + p.jpg;
     }
@@ -433,6 +465,8 @@ function fillSources(select, withTest) {
   };
   const omt = group('OMT', (state.omt || []).map(a => [`OMT · ${a}`, `omt:${a}`]), omtSearching ? 'searching the network …' : 'no OMT source found on the network');
   omt.appendChild(new Option('OMT · address typed in …', omtManual));
+  group('NDI', (state.ndi || []).map(a => [`NDI · ${a}`, `ndi:${a}`]),
+    omtSearching ? 'searching the network …' : state.ndi_error ? 'NDI runtime missing: ndi.video/tools' : 'no NDI source found on the network');
   group('SDI', (state.sdi || []).map(d => [`SDI ${d.port} · ${d.name}`, `sdi:${d.port}`]), 'no SDI input found');
 }
 function omtAddrShow() {
@@ -459,8 +493,9 @@ function openDialog(which) {
       o.disabled = used; out.appendChild(o);
     }
     out.appendChild(new Option('OMT', 'omt'));
+    out.appendChild(new Option(state.ndi_error ? 'NDI (runtime missing)' : 'NDI', 'ndi'));
     if (![...out.options].some(o => o.value === c.output)) out.appendChild(new Option(c.output, c.output));
-    f.rname.value = c.name; f.output.value = c.output; f.decoder.value = c.decoder || 'auto'; f.omt_name.value = c.omt_name || '';
+    f.rname.value = c.name; f.output.value = c.output; f.decoder.value = c.decoder || 'auto'; f.omt_name.value = c.omt_name || ''; f.rsound.value = c.sound || 'all';
   } else {
     c = state.tiles[which].config; hasPass = state.has_passphrase[which];
     $('#dlgTitle').textContent = `Send ${which + 1}`;
@@ -471,7 +506,7 @@ function openDialog(which) {
     $('#omtAddrRow').hidden = true;
     searchOmt(which);
     f.name.value = c.name; f.source.value = c.source; f.codec.value = c.codec; f.backend.value = c.backend; f.preset.value = c.preset || 'p4';
-    f.resolution.value = String(c.resolution); f.kbps.value = c.kbps; f.cbr.checked = c.cbr !== false; f.sound.value = c.sound; f.akbps.value = String(c.akbps || 192);
+    f.resolution.value = String(c.resolution); f.kbps.value = c.kbps; f.cbr.checked = c.cbr !== false; f.keyframes.value = ['key1', 'key2', 'refresh'].includes(c.keyframes) ? c.keyframes : 'request'; f.sound.value = c.sound; f.akbps.value = String(c.akbps || 192);
   }
   const use = $('#useDefault');
   use.title = state.default_host ? `Host ${state.default_host}, port ${state.default_port}, latency ${state.default_latency} ms (from General setup)` : 'No default listener IP is set yet (General setup)';
@@ -484,7 +519,7 @@ function openDialog(which) {
 // OMT sources come and go: each time a send dialog opens, search again (up to 3 s) and refill the input list.
 // The chosen input stays selected, also when it is not (or no longer) found.
 async function searchOmt(which) {
-  try { await api('POST', '/api/omt/refresh', {}); await refresh(); } catch { /* the list says what is known */ }
+  try { await Promise.all([api('POST', '/api/omt/refresh', {}), api('POST', '/api/ndi/refresh', {})]); await refresh(); } catch { /* the list says what is known */ }
   omtSearching = false;
   if (editing !== which || !$('#dlg').open) return;
   const select = $('#srcSelect'), keep = select.value;
@@ -510,7 +545,7 @@ $('#dlgSave').onclick = async ev => {
   const srt = { host: f.host.value.trim(), port: Number(f.port.value), streamid: f.streamid.value.trim(), passphrase: f.passphrase.value, latency: Number(f.latency.value), keep_passphrase: keep };
   try {
     if (editing === 'recv') {
-      await api('PUT', '/api/receiver', { ...srt, name: f.rname.value, output: f.output.value, decoder: f.decoder.value, omt_name: f.omt_name.value, keylen: Number(f.keylen.value) });
+      await api('PUT', '/api/receiver', { ...srt, name: f.rname.value, output: f.output.value, decoder: f.decoder.value, omt_name: f.omt_name.value, sound: f.rsound.value, keylen: Number(f.keylen.value) });
     } else {
       let source = f.source.value;
       if (source === omtManual) {
@@ -519,7 +554,7 @@ $('#dlgSave').onclick = async ev => {
         source = 'omt:' + addr;
       }
       await api('PUT', `/api/tiles/${editing + 1}`, { ...srt, name: f.name.value, source, codec: f.codec.value, backend: f.backend.value, preset: f.preset.value,
-        resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
+        resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, keyframes: f.keyframes.value, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
     }
     $('#dlg').close();
     refresh();
@@ -776,3 +811,8 @@ setInterval(refresh, 1000);
   img.onerror = () => { img.hidden = true; $('#recvPh').hidden = false; };
 }
 pollPreviews();
+
+// Short text of the key picture setting for the Codec fact.
+function keyframesText(k) {
+  return ({ key1: 'key 1 s', key2: 'key 2 s', refresh: 'intra refresh' })[k] || 'key on request';
+}

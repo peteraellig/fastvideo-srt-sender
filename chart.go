@@ -74,7 +74,7 @@ func (t *TileConfig) migrateSource() {
 	}
 }
 
-// mediaKey is the media process a tile uses: one per SDI/OMT input (shared by the tiles on it), one per test chart tile.
+// mediaKey is the media process a tile uses: one per SDI/OMT/NDI input (shared by the tiles on it), one per test chart tile.
 func (e *Engine) mediaKey(i int) string {
 	if e.cfg.Tiles[i].Source == "chart" {
 		return fmt.Sprintf("chart:%d", i+1)

@@ -18,7 +18,7 @@
     <li><b>All connections are SRT callers.</b> The other side (for example SRT Bridge) has to be the listener and is addressed by host, port and stream ID.</li>
     <li><b>Video:</b> H.264 or H.265 in MPEG-TS. Encoders: NVIDIA (NVENC), Intel Quick Sync, software.</li>
     <li><b>Sound:</b> AAC, from one stereo pair up to all 16 channels as 8 stereo tracks.</li>
-    <li><b>Receiving:</b> picture and sound go to an SDI output or to OMT.</li>
+    <li><b>Receiving:</b> picture and sound go to an SDI output, to OMT or to NDI.</li>
     <li>A tile with a connection is <b>green</b>. The label in its top right corner says in words what is going on.</li>
   </ul>
 </section>
@@ -28,7 +28,7 @@
   <p><b>The streams are not synchronised with each other.</b></p>
   <ul>
     <li>Every SDI input in use is captured and encoded in <b>its own process with its own time base</b>. Tiles that use the same input share that process.</li>
-    <li>Every tile has <b>its own SRT connection</b> and, with CBR, its own pacer holding a reserve of roughly 0.1 s that varies a little.</li>
+    <li>Every tile has <b>its own SRT connection</b> (libsrt), which spreads the packets evenly over time by itself.</li>
     <li>The streams can therefore <b>arrive offset by several pictures</b>, also tiles of the same input, and in <b>long running productions the signals may drift apart</b>.</li>
     <li>Any change of a tile (settings, start, stop) restarts the process of its input. The other tiles of that input pause for about a second, and their offset may be different afterwards.</li>
   </ul>
@@ -70,7 +70,7 @@
         <dt>Channel bars</dt><dd>sound level of every channel at the input. Framed channels are sent by this tile. Red: close to full level.</dd>
         <dt>Retrans · Reported lost</dt><dd>packets sent again · packets the other side reported missing. SRT repairs these; nothing is missing as long as the drops stay 0.</dd>
         <dt>SRT drops · Overflow</dt><dd>the two parts of Net drops.</dd>
-        <dt>Send buffer · Pacer</dt><dd>data not yet confirmed by the other side · reserve of the pacer that sends a CBR stream evenly.</dd>
+        <dt>Send buffer · Send limit</dt><dd>data not yet confirmed by the other side · the highest rate SRT sends at: the stream rate plus 25 % for repeated packets (with VBR estimated from the stream). A large key picture leaves at this rate, spread over a short time.</dd>
         <dt>Start / Stop</dt><dd>switches the tile. Tiles that were on start again by themselves at the next program start.</dd>
       </dl>
     </div>
@@ -83,11 +83,12 @@
     <img src="help/settings.png" alt="The settings window of a send tile">
     <div>
       <dl>
-        <dt>Input</dt><dd>the <b>test chart</b>, an <b>OMT source</b> on the network, or an <b>SDI port</b> of the card. The test chart (colour bars, grey ramp, moving colour strip, the tile's own text, clock and date; on channels 1+2 a spoken announcement in English, 1 s pause, then 1 kHz at &minus;18 dBFS: both 3 s, left 2 s, right 2 s, pause 1 s; channels 3&ndash;16 say &laquo;This is track 3&raquo; &hellip; &laquo;This is track 16&raquo; with 1 s pause) identifies the line before a production. Its text and announcement per tile (an empty announcement speaks the title and the second line), the announcement switch and the format for all tiles (1080i/p 50, 59.94, 60) are set in the window <b>Test chart …</b> (beside Input, or in General setup). What you type in Send 1 also goes into the same field of Send 2&ndash;4, as long as that field still had the same text; <b>Copy to Send 2&ndash;4</b> puts all fields of Send 1 into the others.</dd>
+        <dt>Input</dt><dd>the <b>test chart</b>, an <b>OMT</b> or <b>NDI source</b> on the network, or an <b>SDI port</b> of the card. The test chart (colour bars, grey ramp, moving colour strip, the tile's own text, clock and date; on channels 1+2 a spoken announcement in English, 1 s pause, then 1 kHz at &minus;18 dBFS: both 3 s, left 2 s, right 2 s, pause 1 s; channels 3&ndash;16 say &laquo;This is track 3&raquo; &hellip; &laquo;This is track 16&raquo; with 1 s pause) identifies the line before a production. Its text and announcement per tile (an empty announcement speaks the title and the second line), the announcement switch and the format for all tiles (1080i/p 50, 59.94, 60) are set in the window <b>Test chart …</b> (beside Input, or in General setup). What you type in Send 1 also goes into the same field of Send 2&ndash;4, as long as that field still had the same text; <b>Copy to Send 2&ndash;4</b> puts all fields of Send 1 into the others.</dd>
         <dt>Codec · Encoder</dt><dd>H.264 or H.265 · Auto takes NVIDIA, then Intel, then software. Only encoders that passed the check at program start can be used.</dd>
         <dt>NVENC preset</dt><dd>NVIDIA only. p1 is the fastest, p7 gives the best picture and takes longest; p4 is the standard. Quick Sync always runs at its fastest setting.</dd>
         <dt>Resolution</dt><dd>As input sends the size that comes in; 1080, 720, 540 or 360 scale down.</dd>
         <dt>Video bitrate · CBR</dt><dd>With CBR the stream keeps a constant rate, also with a black or still picture (video plus 12 %, sound plus 20 % for packing). Without CBR the bitrate is the upper limit and a quiet picture needs much less.</dd>
+        <dt>Key pictures</dt><dd>A receiver can only start a picture at a key picture. Which choice:<ul><li><b>On request</b> (standard) · only fastvideo programs receive (receiver, sender), directly or through SRT Bridge: no periodic key picture, so the picture neither pumps nor jolts and no large picture holds the stream back. A key picture comes when the encoder starts, when a receiver connects, and when a fastvideo program asks for one because data went missing; it has a clean picture again within a fraction of a second. SRT Bridge (0.6.0 and later) passes the requests on, at most one every 2 s per signal.</li><li><b>Key picture every 2 s · 1 s buffer</b> · vMix, OBS, other devices, and many receivers on the same signal: they never ask, so after a loss they need up to 2 s. The key picture hardly shows. On a line that only just carries the bitrate a key picture can take up to 1 s to arrive (SRT latency at least 1000 ms there).</li><li><b>Key picture every second · 1 s buffer</b> · as every 2 s, recovers faster; at the same bitrate the picture is a little less sharp.</li><li><b>Intra refresh</b> · lowest latency: every picture renews a stripe instead of sending a whole key picture. At 4K the stripe can be seen wandering down the picture.</li></ul>Rule of thumb: only fastvideo programs receive → On request; anything else, or many receivers → every 2 s. Settings with the earlier choices «Intra refresh · key picture every 10 s» and «Every second · 0.1 s buffer» become every 2 s.</dd>
         <dt>Audio</dt><dd>all 8 or all 16 channels (one stereo track per two channels), one pair, one channel on left and right, or none. The receiver has to support the number of channels; many programs take 8.</dd>
         <dt>Audio bitrate</dt><dd>for each stereo track: 128, 192 or 256 kbit/s.</dd>
         <dt>Interlaced</dt><dd>A 1080i input sent at full size stays interlaced and is marked as such. The FastVideo receiver recognises H.264 and H.265; for other receivers use H.264. At a smaller size only the first field is sent, as progressive pictures.</dd>
@@ -105,7 +106,8 @@
   <dl>
     <dt>SRT</dt><dd>the receiver calls too: enter host, port and stream ID of what you want to fetch (with SRT Bridge for example <code>stream ID*forward</code>).</dd>
     <dt>Decoder</dt><dd>Auto uses the graphics card and falls back to software.</dd>
-    <dt>Output</dt><dd>No output (preview only), an SDI port or OMT with its own name. An SDI port that a running send tile uses as input cannot be chosen, and a port another program holds is reported. HDMI is not available yet.</dd>
+    <dt>Output</dt><dd>No output (preview only), an SDI port, or OMT or NDI with its own name (either OMT or NDI). An SDI port that a running send tile uses as input cannot be chosen, and a port another program holds is reported. HDMI is not available yet.</dd>
+    <dt>Audio to the output</dt><dd>All received channels, one stereo group (1&ndash;8, channels 1+2 &hellip; 15+16) or one channel (1&ndash;16) on both sides. The level bars always show every received channel; the ones going to the output are framed.</dd>
     <dt>SDI output</dt><dd>takes the picture format of the stream, with 2, 8 or 16 sound channels as far as the card allows.</dd>
     <dt>Out detail</dt><dd>for SDI: pictures shown late, dropped, repeated or black, missing sound samples and new synchronisations since the output started. Constantly rising numbers point to a problem.</dd>
   </dl>
@@ -135,4 +137,10 @@
     <li>Closing the window ends the program and all streams; it asks first while send tiles are on.</li>
     <li>Settings: <code>%APPDATA%\FastVideoSender</code> · log: <code>%LOCALAPPDATA%\FastVideoSender</code></li>
   </ul>
+</section>
+<section>
+  <h2>NDI</h2>
+  <p>NDI works like OMT: as an input of a send tile and as the output of a receiving tile, under its own name. Each receiving tile sends either OMT or NDI, never both. NDI compresses every picture on the processor, at 4K noticeably more than OMT; with 4K use one channel only.</p>
+  <p>NDI needs the NDI Runtime or NDI Tools on this computer (<a href="https://ndi.video/tools/" target="_blank" rel="noopener">ndi.video/tools</a>). Without it the lists say &laquo;NDI runtime missing&raquo;; everything else works as before.</p>
+  <p class="small">NDI&reg; is a registered trademark of Vizrt NDI AB.</p>
 </section>

@@ -23,13 +23,16 @@ type Engine struct {
 	sdiErr     string
 	omt        []string // OMT sources found by the last search
 	omtErr     string
+	ndi        []string // NDI sources found by the last search (0.2.7)
+	ndiErr     string   // e.g. NDI runtime not installed
 	speechErr  string                   // last Piper failure (guarded by speechMu)
 	media      map[string]*mediaProcess // by source
 	mediaSig   map[string]string        // arguments the running process was started with
 	senders    [4]*Sender
-	sendTo     [4]atomic.Pointer[Sender] // read by deliver without e.mu (a media process may be stopped while e.mu is held)
-	tileErr    [4]string                 // why a switched-on tile does not run (no encoder, no host ...)
-	encoder    [4]string                 // encoder the tile uses
+	sendTo     [4]atomic.Pointer[Sender]       // read by deliver without e.mu (a media process may be stopped while e.mu is held)
+	keyTo      [4]atomic.Pointer[mediaProcess] // media process of each send tile, for key picture requests (keyreq.go)
+	tileErr    [4]string                       // why a switched-on tile does not run (no encoder, no host ...)
+	encoder    [4]string                       // encoder the tile uses
 	recv       *Receiver
 	recvMedia  *mediaProcess
 	recvSig    string // arguments the receive process was started with
@@ -49,6 +52,7 @@ func (e *Engine) start() {
 	e.rememberProductionLocked()
 	e.mu.Unlock()
 	go e.refreshOMT() // own goroutine: the search takes up to 3 s and must not delay the encoder check
+	go e.refreshNDI()
 	go func() {
 		e.refreshSDI()
 		t0 := time.Now()
@@ -95,6 +99,20 @@ func (e *Engine) refreshOMT() {
 		return
 	}
 	e.omt, e.omtErr = list, ""
+}
+
+// refreshNDI asks the media process for the NDI sources (up to 3 s). Without the NDI runtime the error says where
+// to get it, and the list stays empty.
+func (e *Engine) refreshNDI() {
+	var list []string
+	err := runJSON(&list, 15*time.Second, "--list-ndi")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err != nil {
+		e.ndi, e.ndiErr = nil, strings.TrimPrefix(err.Error(), "exit status 1 ERROR ")
+		return
+	}
+	e.ndi, e.ndiErr = list, ""
 }
 
 func (e *Engine) stopAll() {
@@ -144,8 +162,9 @@ func (e *Engine) decoderList(setting string) string {
 	case "software":
 		return "software"
 	}
+	// qsv before d3d11va (0.2.5): on Intel Arc the d3d11va picture took 11-13 ms to download from the GPU, the qsv one 5 ms.
 	var l []string
-	for _, n := range []string{"cuda", "d3d11va", "qsv"} {
+	for _, n := range []string{"cuda", "qsv", "d3d11va"} {
 		if usable[n] {
 			l = append(l, n)
 		}
@@ -164,12 +183,12 @@ func (e *Engine) applyReceiverLocked() {
 	}
 	args := []string{"--receive", "--decoder", e.decoderList(r.Decoder)}
 	switch {
-	case r.Output == "omt":
+	case r.Output == "omt" || r.Output == "ndi": // either OMT or NDI, never both (NDI compresses on the CPU)
 		name := r.OmtName
 		if name == "" {
 			name = "FastVideo Sender"
 		}
-		args = append(args, "--out", "omt", "--omt-name", name)
+		args = append(args, "--out", r.Output, "--omt-name", name)
 	case validSDI(r.Output):
 		args = append(args, "--out", r.Output)
 		// A port a switched-on tile captures cannot play out as well.
@@ -180,6 +199,9 @@ func (e *Engine) applyReceiverLocked() {
 				break
 			}
 		}
+	}
+	if r.Sound != "" && r.Sound != "all" {
+		args = append(args, "--sound", r.Sound)
 	}
 	sig := strings.Join(args, " ")
 	if e.recvMedia != nil && (!run || sig != e.recvSig) {
@@ -197,7 +219,7 @@ func (e *Engine) applyReceiverLocked() {
 		e.recvSig = sig
 	}
 	if e.recv == nil {
-		e.recv = newReceiver(r, e.recvMedia.feed)
+		e.recv = newReceiver(r, e.recvMedia.feed, e.recvMedia.keyEvents)
 	}
 }
 
@@ -253,7 +275,7 @@ func (e *Engine) applyLocked() {
 		if t.Source == "chart" {
 			chart[key] = e.chartArgs(i)
 		}
-		want[key] = append(want[key], fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR)))
+		want[key] = append(want[key], fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d,ir=%d,key=%d,vbv=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR), flag01(isRefresh(t.Keyframes)), keySeconds(t.Keyframes), bufferMs(t.Keyframes)))
 	}
 	// callers
 	for i := range e.cfg.Tiles {
@@ -265,7 +287,7 @@ func (e *Engine) applyLocked() {
 			e.senders[i] = nil
 		}
 		if run && e.senders[i] == nil {
-			e.senders[i] = newSender(i, t)
+			e.senders[i] = newSender(i, t, e.keyFunc(i))
 		}
 		e.sendTo[i].Store(e.senders[i])
 	}
@@ -293,6 +315,13 @@ func (e *Engine) applyLocked() {
 		}
 		e.media[src] = startMedia(src, args, e.deliver)
 		e.mediaSig[src] = sigOf(src)
+	}
+	for i := range e.keyTo {
+		var m *mediaProcess
+		if i < len(e.cfg.Tiles) && e.cfg.Tiles[i].On && e.tileErr[i] == "" {
+			m = e.media[e.mediaKey(i)]
+		}
+		e.keyTo[i].Store(m)
 	}
 	e.applyReceiverLocked()
 }
@@ -452,6 +481,7 @@ type State struct {
 	Sys         *SysStats       `json:"sys"`
 	Recv        RecvState       `json:"recv"`
 	Version     string          `json:"version"`
+	SRTVersion  string          `json:"srt_version"` // loaded libsrt, e.g. "1.5.7"
 	Probing     bool            `json:"probing"`
 	ProbeErr    string          `json:"probe_error"`
 	Probe       *Probe          `json:"probe"`
@@ -459,6 +489,8 @@ type State struct {
 	SDIErr      string          `json:"sdi_error"`
 	OMT         []string        `json:"omt"`
 	OMTErr      string          `json:"omt_error"`
+	NDI         []string        `json:"ndi"`
+	NDIErr      string          `json:"ndi_error"`
 	ChartFormat string          `json:"chart_format"` // test chart of all tiles
 	ChartSpeech bool            `json:"chart_speech"` // announcement before the tone
 	SpeechErr   string          `json:"speech_error"`
@@ -470,7 +502,7 @@ type State struct {
 func (e *Engine) state() State {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := State{Version: version, Probing: e.probing, ProbeErr: e.probeErr, Probe: e.probe, SDI: e.sdi, SDIErr: e.sdiErr, OMT: e.omt, OMTErr: e.omtErr, ChartFormat: e.cfg.ChartFormat, ChartSpeech: !e.cfg.ChartNoSpeech, SpeechErr: e.speechError(), ChartSets: e.cfg.ChartSets, Receiver: e.cfg.Receiver}
+	st := State{Version: version, SRTVersion: srtVersionText(), Probing: e.probing, ProbeErr: e.probeErr, Probe: e.probe, SDI: e.sdi, SDIErr: e.sdiErr, OMT: e.omt, OMTErr: e.omtErr, NDI: e.ndi, NDIErr: e.ndiErr, ChartFormat: e.cfg.ChartFormat, ChartSpeech: !e.cfg.ChartNoSpeech, SpeechErr: e.speechError(), ChartSets: e.cfg.ChartSets, Receiver: e.cfg.Receiver}
 	for i, t := range e.cfg.Tiles {
 		ts := TileState{Index: i, Config: t, Encoder: e.encoder[i], Error: e.tileErr[i]}
 		ts.Config.Passphrase = ""
@@ -531,4 +563,46 @@ func (e *Engine) tileConfig(i int) TileConfig {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.cfg.Tiles[i]
+}
+
+// isRefresh: intra refresh instead of periodic key pictures. At 4K 20 Mbit/s the refresh stripe wanders visibly down
+// the picture once per second (Peter 2026-12-03), so it is no longer the standard.
+func isRefresh(keyframes string) bool {
+	return keyframes == "refresh"
+}
+
+// keyFunc: how send tile i asks its media process for a key picture (keyreq.go). Reads keyTo without e.mu, so a
+// sender may call it while the engine stops it.
+func (e *Engine) keyFunc(i int) func() {
+	return func() {
+		if m := e.keyTo[i].Load(); m != nil {
+			m.feed([]byte(fmt.Sprintf("key %d\n", i+1)))
+		}
+	}
+}
+
+// keySeconds: seconds between key pictures (with intra refresh 0 = only at the start; -1 = only at the start and
+// on request).
+func keySeconds(keyframes string) int {
+	switch keyframes {
+	case "", "request":
+		return -1
+	case "refresh":
+		return 0
+	case "key1":
+		return 1
+	}
+	return 2
+}
+
+// bufferMs: rate buffer in ms. The key picture modes get 1 s so a key picture is not squeezed; intra refresh keeps
+// 100 ms (lowest latency).
+func bufferMs(keyframes string) int {
+	switch keyframes {
+	case "key1", "key2":
+		return 1000
+	case "", "request":
+		return 200 // no periodic key picture: the pictures stay alike, 200 ms is enough (measured 2026-12-03)
+	}
+	return 100
 }

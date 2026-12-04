@@ -187,20 +187,22 @@ type mediaFrame struct {
 
 // mediaProcess runs "--send" for one input and keeps it running until stop.
 type mediaProcess struct {
-	source string
-	args   []string
-	onTS   func(ch int, b []byte)
-	mu     sync.Mutex
-	status json.RawMessage
-	jpeg   []byte
-	seq    uint64 // number of the picture in jpeg
-	levels json.RawMessage // sound peaks since the picture before (kind 4, sent right before each picture)
+	source        string
+	args          []string
+	onTS          func(ch int, b []byte)
+	mu            sync.Mutex
+	status        json.RawMessage
+	jpeg          []byte
+	seq           uint64          // number of the picture in jpeg
+	levels        json.RawMessage // sound peaks since the picture before (kind 4, sent right before each picture)
 	pictureLevels json.RawMessage // the levels that came with the picture in jpeg
-	err    string
-	quit   chan struct{}
-	done   chan struct{}
-	inMu   sync.Mutex
-	in     io.WriteCloser // stdin of the running process (receive mode pipes TS into it)
+	err           string
+	quit          chan struct{}
+	done          chan struct{}
+	inMu          sync.Mutex
+	in            io.WriteCloser // stdin of the running process (receive mode pipes TS into it)
+	starts        atomic.Uint64  // process starts; a receiving tile asks for a key picture after each (keyreq.go)
+	keyWanted     atomic.Uint64  // the decoder threw away a backlog and needs a key picture (kind 5, since 0.2.5)
 }
 
 func startMedia(source string, args []string, onTS func(int, []byte)) *mediaProcess {
@@ -213,6 +215,10 @@ func (m *mediaProcess) stop() {
 	close(m.quit)
 	<-m.done
 }
+
+// keyEvents: how often the process was started or asked for a key picture; each change makes the receiving tile
+// ask the sender for one.
+func (m *mediaProcess) keyEvents() uint64 { return m.starts.Load() + m.keyWanted.Load() }
 
 // feed writes bytes to the stdin of the running process; while it is (re)starting the bytes are dropped.
 func (m *mediaProcess) feed(b []byte) error {
@@ -318,6 +324,7 @@ func (m *mediaProcess) runOnce() error {
 	}
 	attachJob(cmd)
 	m.setStdin(stdin)
+	m.starts.Add(1)
 	defer m.setStdin(nil)
 	log.Printf("media %s started: %s", m.source, strings.Join(m.args, " "))
 	var lastErr string
@@ -397,6 +404,8 @@ func (m *mediaProcess) read(r *bufio.Reader) error {
 			m.mu.Lock()
 			m.levels = data
 			m.mu.Unlock()
+		case 5:
+			m.keyWanted.Add(1)
 		case 3:
 			m.mu.Lock()
 			m.status = data

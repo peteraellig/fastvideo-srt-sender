@@ -31,7 +31,7 @@ if (Test-Path $payload) { Remove-Item $payload -Recurse -Force }
 $licenses = Join-Path $payload 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 foreach ($f in 'fastvideo-sender.exe', 'sender-media.exe', 'avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
-        'swresample-6.dll', 'swscale-9.dll', 'libomt.dll', 'libvmx.dll') {
+        'swresample-6.dll', 'swscale-9.dll', 'libomt.dll', 'libvmx.dll', 'srt.dll') {
     Copy-Item (Join-Path $root "bin\$f") $payload
 }
 # Visual C++ runtime next to the program (app-local), so the target PC needs no extra installer.
@@ -44,12 +44,15 @@ Copy-Item (Join-Path $root 'third_party\piper') (Join-Path $payload 'piper') -Re
 Move-Item (Join-Path $payload 'piper\LICENSES.txt') (Join-Path $licenses 'piper-espeak-ng-onnxruntime.txt')
 Copy-Item (Join-Path $root 'third_party\ffmpeg\LICENSE.txt') (Join-Path $licenses 'ffmpeg-LGPL.txt')
 Copy-Item (Join-Path $root 'third_party\omt\LICENSE.txt') (Join-Path $licenses 'omt-vmx-LICENSE.txt')
+# libsrt (MPL-2.0) with mbedTLS (Apache-2.0) linked in: srt.dll from third_party\build-srt.cmd
+Copy-Item (Join-Path $root 'third_party\srt\LICENSE-srt-MPL-2.0.txt') (Join-Path $licenses 'libsrt-MPL-2.0.txt')
+Copy-Item (Join-Path $root 'third_party\srt\LICENSE-mbedtls-Apache-2.0.txt') (Join-Path $licenses 'mbedtls-Apache-2.0.txt')
 $go = 'C:\Fastvideo_dev\work\go-runtime\go\bin\go.exe'
 if (-not (Test-Path $go)) { $go = 'go' }
 Push-Location $root
 try {
-    foreach ($module in 'github.com/datarhei/gosrt', 'github.com/jchv/go-webview2', 'github.com/jchv/go-winloader',
-            'github.com/benburkert/openpgp', 'golang.org/x/sys', 'golang.org/x/net') {
+    # gosrt (with openpgp and x/net) is no longer in the program since 0.2.1 (libsrt); only tools\ still use it.
+    foreach ($module in 'github.com/jchv/go-webview2', 'github.com/jchv/go-winloader', 'golang.org/x/sys') {
         $dir = & $go list -m -f '{{.Dir}}' $module
         $text = if ($dir) { Get-ChildItem $dir -File -Filter 'LICENSE*' | Select-Object -First 1 }
         if ($text) { Copy-Item $text.FullName (Join-Path $licenses (($module -replace '[\\/]', '_') + '.txt')) }

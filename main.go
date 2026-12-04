@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var version = "dev"
@@ -34,6 +35,7 @@ func main() {
 	}
 	log.Printf("FastVideo Sender %s starting", version)
 	initJob()
+	noPowerThrottling()
 
 	cfg, err := loadConfig(*cfgPath)
 	if err != nil {
@@ -59,6 +61,8 @@ func main() {
 	}
 	runWindow(url, engine)
 	engine.stopAll()
+	time.Sleep(200 * time.Millisecond) // let the goodbye packets leave
+	srtCleanup()                       // libsrt's threads must not run into the process exit (exit code 127)
 	log.Print("window closed, FastVideo Sender ends")
 }
 

@@ -1,4 +1,4 @@
-# fastvideo SRT sender 0.1.26
+# fastvideo SRT sender 0.2.8
 
 Audio meters update with each preview frame. With the preview disabled, they update once per second.
 
@@ -10,22 +10,35 @@ The fastvideo SRT package includes three Windows applications. The bridge routes
 - [fastvideo SRT bridge](https://github.com/peteraellig/srt-bridge/releases/latest) connects senders and receivers and lets you route inputs to outputs in the matrix.
 - [fastvideo SRT Receiver](https://github.com/peteraellig/fastvideo-srt-receiver) decodes up to four incoming streams and can send one return feed to the venue.
 
-Windows SRT streaming encoder for up to four SDI or OMT send streams and one SDI or OMT receive (return)
+Windows SRT streaming encoder for up to four SDI, OMT or NDI send streams and one SDI, OMT or NDI receive (return)
 
 Each send tile has its own input, quality settings and target. You can send the same SDI input at several bitrates, use a different input for each stream, or combine both approaches.  
-Using the cog icon in the top right-hand corner of each transmitter tile, you can select the **input source** (the available SDI and OMT sources are displayed).  
+Using the cog icon in the top right-hand corner of each transmitter tile, you can select the **input source** (the available SDI, OMT and NDI sources are displayed).  
 You can select the **audio** track: 8 channels/16 channels/stereo groups 1–4/mono tracks 1–8. All audio channels are transmitted in 8 synchronised stereo groups. The bitrate can be selected for each stereo group.  
 True **CBR** is built in, i.e. when a still image or black screen is transmitted, the bitrate remains constant. Many cheaper hardware encoders or other software products do not always handle this correctly, which then could cause errors in professional decoders.  
 Built-in **test pattern** with text-to-speech function. The first stereo track plays a spoken message of your choice, whilst all other channels are also identified by voice, stating their channel number (3-16).
 
 ![Main window of fastvideo SRT sender](logo/sender.png)
 
+## 4K operation
+
+The sender and receiver now use Haivision libsrt. The previous gosrt transport did not consistently deliver the required picture quality at 4K bitrates. The bridge used in these tests also runs libsrt and includes additional improvements for 4K.
+
+For production, we recommend one UHD channel per setup. Set **Video bitrate** to at least **25,000 kbit/s (25 Mbit/s)** per UHD channel and **SRT latency** to **more than 300 ms**.
+
+Two UHD channels were tested at up to 60p through the full **Sender → Bridge → Receiver** chain, with both return channels running in HD. GPU capacity was the first limit in these tests.
+
+| Test system | Observed performance |
+| --- | --- |
+| Core i9 X-series with Quadro RTX 4000 | Two UHD channels reached the GPU's limit. An RTX 50-series card may handle more channels. That configuration has yet to be tested. |
+| Core i7-12700 with Intel Arc B580 | Four channels ran well. Two simultaneous UHD channels are an estimate for this card and still need verification. |
+
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 0.1.26](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.1.26). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 0.2.8](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.2.8). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
-3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT input or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
-4. To receive a return stream, configure the listener connection on the receive tile and select SDI or Open Media Transport (OMT) as the output.
+3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT or NDI input, or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
+4. To receive a return stream, configure the listener connection on the receive tile and select SDI, OMT or NDI as the output.
 
 ## Video, audio and productions
 
@@ -35,6 +48,8 @@ Built-in **test pattern** with text-to-speech function. The first stereo track p
 - **Synchronisation.** Each tile has its own SRT connection, so streams can arrive several frames apart. When cutting live between streams, align the inputs at the receiver. Check the offset again after a restart or a settings change.
 
 Open **Help** in the application for illustrated settings and the results of the synchronisation test. [Illustrated help](web/help.html)
+
+NDI input and output require the separately installed NDI Runtime.
 
 ## Build from source
 
@@ -51,6 +66,6 @@ The executables are written to `bin`. To build the Windows installer, install In
 
 ## Licences and FFmpeg source code
 
-The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. OMT and other bundled components have their own [licence notices](licenses/).
+The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. The bundled [libsrt and mbedTLS licence notices](third_party/srt/) accompany the SRT runtime. OMT and other bundled components have their own [licence notices](licenses/).
 
-For the 9 November 2026 FFmpeg build, the release includes the [FFmpeg source code](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-a35157abb9-source.zip) and the [BtbN build scripts](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-Builds-c9fe511406-source.zip), including patches and source locations for dependencies. The [build details](third_party/ffmpeg/BUILD.txt) list the configuration and SHA-256 checksums for all five FFmpeg DLLs.
+For the 9 November 2026 FFmpeg build, the earlier release provides the [FFmpeg source code](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-a35157abb9-source.zip) and the [BtbN build scripts](https://github.com/peteraellig/fastvideo-srt-sender/releases/download/v0.1.26/FFmpeg-Builds-c9fe511406-source.zip), including patches and source locations for dependencies. The [build details](third_party/ffmpeg/BUILD.txt) list the configuration and SHA-256 checksums for all five FFmpeg DLLs.

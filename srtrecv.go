@@ -5,8 +5,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	srt "github.com/datarhei/gosrt"
 )
 
 // RecvStats is what the receiving tile shows about its SRT connection.
@@ -25,7 +23,7 @@ type RecvStats struct {
 	BufMs     uint64  `json:"buf_ms"` // data waiting in the receive buffer
 }
 
-// Receiver is the SRT caller of the receiving tile. It calls the listener (for example SRT Bridge with a stream ID)
+// Receiver is the SRT caller of the receiving tile, on libsrt (srtlib.go). It calls the listener (for example SRT Bridge with a stream ID)
 // and hands every payload to feed, which pipes it into the media process.
 type Receiver struct {
 	cfg    ReceiverConfig
@@ -34,11 +32,12 @@ type Receiver struct {
 	done   chan struct{}
 	stats  atomic.Pointer[RecvStats]
 	connMu sync.Mutex
-	conn   srt.Conn
+	conn   *srtConn
+	starts func() uint64 // media process starts + its key picture wishes (keyreq.go, media.go keyEvents)
 }
 
-func newReceiver(cfg ReceiverConfig, feed func([]byte) error) *Receiver {
-	r := &Receiver{cfg: cfg, feed: feed, quit: make(chan struct{}), done: make(chan struct{})}
+func newReceiver(cfg ReceiverConfig, feed func([]byte) error, starts func() uint64) *Receiver {
+	r := &Receiver{starts: starts, cfg: cfg, feed: feed, quit: make(chan struct{}), done: make(chan struct{})}
 	r.stats.Store(&RecvStats{State: "connecting"})
 	go r.loop()
 	return r
@@ -74,15 +73,8 @@ func (r *Receiver) loop() {
 			return
 		default:
 		}
-		c := srt.DefaultConfig()
-		c.StreamId = r.cfg.StreamID
-		c.Passphrase = r.cfg.Passphrase
-		if r.cfg.Passphrase != "" && (r.cfg.KeyLen == 24 || r.cfg.KeyLen == 32) {
-			c.PBKeylen = r.cfg.KeyLen // the caller sets the key length, the listener takes it over
-		}
-		lat := time.Duration(r.cfg.LatencyMs) * time.Millisecond
-		c.ReceiverLatency, c.PeerLatency = lat, lat
-		conn, err := srt.Dial("srt", targetAddr(r.cfg.Host, r.cfg.Port), c)
+		conn, err := srtDial(r.cfg.Host, r.cfg.Port, srtOptions{LatencyMs: r.cfg.LatencyMs, StreamID: r.cfg.StreamID,
+			Passphrase: r.cfg.Passphrase, KeyLen: r.cfg.KeyLen}, r.quit)
 		if err != nil {
 			r.setState("connecting", err.Error(), 0, reconnects)
 			select {
@@ -94,10 +86,17 @@ func (r *Receiver) loop() {
 			attempt++
 			continue
 		}
-		log.Printf("receiver: connected to %s (stream id %q)", targetAddr(r.cfg.Host, r.cfg.Port), r.cfg.StreamID)
 		r.connMu.Lock()
 		r.conn = conn
 		r.connMu.Unlock()
+		select {
+		case <-r.quit: // stop() may have looked before conn was set
+			conn.Close()
+			r.setState("stopped", "", 0, reconnects)
+			return
+		default:
+		}
+		log.Printf("receiver: connected to %s over libsrt (stream id %q)", conn.Peer(), r.cfg.StreamID)
 		attempt = 0
 		r.setState("connected", "", time.Now().Unix(), reconnects)
 		err = r.pump(conn)
@@ -128,31 +127,76 @@ func (r *Receiver) loop() {
 }
 
 // pump reads SRT payloads (up to 1316 bytes, whole TS packets) and passes them on until the connection ends.
-func (r *Receiver) pump(conn srt.Conn) error {
+func (r *Receiver) pump(conn *srtConn) error {
 	stop := make(chan struct{})
 	defer close(stop)
+	// Key picture on request (keyreq.go): ask at the start and after lost data until a key picture arrived.
+	watch := newTSWatch()
+	var wantKey atomic.Bool
+	wantKey.Store(true)
+	var asked keyLimiter
+	var askMu sync.Mutex
+	ask := func() {
+		if asked.allow(time.Now(), time.Second) {
+			askMu.Lock()
+			conn.Write(keyRequestMsg)
+			askMu.Unlock()
+		}
+	}
+	ask()
+	go func() {
+		t := time.NewTicker(250 * time.Millisecond)
+		defer t.Stop()
+		lastDrops, lastStarts := uint64(0), uint64(0)
+		if r.starts != nil {
+			lastStarts = r.starts()
+		}
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+			}
+			st, _ := conn.Stats()
+			if n := st.pktRcvDrop; n > lastDrops {
+				lastDrops = n
+				wantKey.Store(true)
+			}
+			if r.starts != nil {
+				if n := r.starts(); n != lastStarts {
+					lastStarts = n
+					wantKey.Store(true)
+				}
+			}
+			if wantKey.Load() {
+				ask()
+			}
+		}
+	}()
 	go func() {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
-		var st srt.Statistics
 		lastAt, lastBytes := time.Now(), uint64(0)
 		for {
 			select {
 			case <-stop:
 				return
 			case <-tick.C:
-				conn.Stats(&st)
-				cur := *r.stats.Load()
-				if d := time.Since(lastAt).Seconds(); d > 0 && st.Accumulated.ByteRecv >= lastBytes {
-					cur.Mbps = float64(st.Accumulated.ByteRecv-lastBytes) * 8 / 1e6 / d
+				st, ok := conn.Stats()
+				if !ok {
+					continue
 				}
-				lastAt, lastBytes = time.Now(), st.Accumulated.ByteRecv
-				cur.Bytes, cur.BufMs = st.Accumulated.ByteRecv, st.Instantaneous.MsRecvBuf
-				cur.RTTMs = st.Instantaneous.MsRTT
-				cur.Received = st.Accumulated.PktRecv
-				cur.Retrans = st.Accumulated.PktRecvRetrans
-				cur.Lost = st.Accumulated.PktRecvLoss
-				cur.Drops = st.Accumulated.PktRecvDrop
+				cur := *r.stats.Load()
+				if d := time.Since(lastAt).Seconds(); d > 0 && st.bytesRecv >= lastBytes {
+					cur.Mbps = float64(st.bytesRecv-lastBytes) * 8 / 1e6 / d
+				}
+				lastAt, lastBytes = time.Now(), st.bytesRecv
+				cur.Bytes, cur.BufMs = st.bytesRecv, uint64(st.rcvBufMs)
+				cur.RTTMs = st.rttMs
+				cur.Received = st.pktRecv
+				cur.Retrans = st.pktRcvRetrans
+				cur.Lost = st.pktRcvLoss
+				cur.Drops = st.pktRcvDrop
 				r.stats.Store(&cur)
 			}
 		}
@@ -165,6 +209,12 @@ func (r *Receiver) pump(conn srt.Conn) error {
 		}
 		if n > 0 {
 			r.feed(buf[:n]) // dropped while the media process restarts; the decoder resyncs at the next keyframe
+			if gap, key := watch.scan(buf[:n]); gap {
+				wantKey.Store(true)
+				ask()
+			} else if key {
+				wantKey.Store(false)
+			}
 		}
 	}
 }

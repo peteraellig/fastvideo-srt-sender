@@ -11,6 +11,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
     & $go build -trimpath -buildvcs=false -ldflags "-H windowsgui -s -w -X main.version=$version" -o bin\fastvideo-sender.exe .
     if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
+    # libsrt, loaded by the Go program (srtlib.go); built by third_party\build-srt.cmd
+    $srt = Join-Path $PSScriptRoot 'third_party\srt\bin\srt.dll'
+    if (-not (Test-Path $srt)) { throw 'third_party\srt\bin\srt.dll missing: run third_party\build-srt.cmd' }
+    Copy-Item $srt bin -Force
     Get-Item bin\fastvideo-sender.exe | Select-Object Name, Length, LastWriteTime
 } finally {
     Pop-Location

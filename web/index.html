@@ -37,6 +37,7 @@
       <div>
         <div class="kpis" id="recvKpis"></div>
         <svg class="spark" id="recvSpark" viewBox="0 0 120 24" preserveAspectRatio="none"></svg>
+        <div class="levels" id="recvLevels" title="Received sound: peak of each channel"></div>
         <div class="facts two" id="recvFacts"></div>
       </div>
     </div>
@@ -98,6 +99,7 @@
       <label>Resolution<select name="resolution"><option value="0">As input</option><option value="1080">1080</option><option value="720">720</option><option value="540">540</option><option value="360">360</option></select></label>
       <label>Video bitrate (kbit/s)<input name="kbps" type="number" min="300" max="50000" step="100"></label>
       <label class="check"><input name="cbr" type="checkbox">CBR: constant stream, also with a black picture</label>
+      <label>Key pictures<select name="keyframes"><option value="request">On request · fastvideo receiver (standard)</option><option value="key2">Key picture every 2 s · 1 s buffer</option><option value="key1">Key picture every second · 1 s buffer</option><option value="refresh">Intra refresh · lowest latency, small pictures</option></select></label>
       <label>Audio<select name="sound" id="soundSelect"></select></label>
       <label>Audio bitrate per stereo track<select name="akbps"><option value="128">128 kbit/s</option><option value="192">192 kbit/s</option><option value="256">256 kbit/s</option></select></label>
     </div>
@@ -105,7 +107,8 @@
       <label>Name<input name="rname" maxlength="40"></label>
       <label>Decoder<select name="decoder"><option value="auto">Auto (NVIDIA, D3D11, Intel, software)</option><option value="nvidia">NVIDIA NVDEC</option><option value="d3d11">Direct3D 11</option><option value="intel">Intel Quick Sync</option><option value="software">Software</option></select></label>
       <label>Output<select name="output" id="outSelect"></select></label>
-      <label>OMT name<input name="omt_name" maxlength="60"></label>
+      <label>OMT / NDI name<input name="omt_name" maxlength="60"></label>
+      <label>Audio to the output<select name="rsound" id="recvSoundSelect"></select></label>
     </div>
     <h3>SRT (caller)</h3>
     <div class="formGrid">

@@ -208,6 +208,10 @@ func newWebServer(e *Engine) http.Handler {
 		answer(w, nil)
 	}))
 	// Searches the OMT sources again (up to 3 s); the list arrives with the next state.
+	mux.HandleFunc("POST /api/ndi/refresh", sameOrigin(func(w http.ResponseWriter, r *http.Request) { // NDI sources (0.2.7)
+		e.refreshNDI()
+		answer(w, nil)
+	}))
 	mux.HandleFunc("POST /api/omt/refresh", sameOrigin(func(w http.ResponseWriter, r *http.Request) {
 		e.refreshOMT()
 		answer(w, nil)

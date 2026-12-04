@@ -1,12 +1,11 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	srt "github.com/datarhei/gosrt"
 )
 
 // SendStats is what a tile shows about its SRT connection.
@@ -20,16 +19,34 @@ type SendStats struct {
 	Retrans   uint64  `json:"retrans"`
 	Drops     uint64  `json:"drops"`
 	Queue     int     `json:"queue"`
-	PaceMs    int     `json:"pace_ms"`  // CBR: reserve waiting in the pacer
-	Overflow  uint64  `json:"overflow"` // TS chunks dropped because the network did not keep up
+	MaxMbps   float64 `json:"max_mbps"` // sending limit libsrt works with (input rate + overhead)
+	Overflow  uint64  `json:"overflow"` // TS chunks dropped because libsrt did not take them in time
 	Reconnect int     `json:"reconnects"`
-	Bytes     uint64  `json:"bytes"`  // on the wire, including headers and retransmissions
+	Bytes     uint64  `json:"bytes"`  // on the wire, including retransmissions
 	Lost      uint64  `json:"lost"`   // packets the receiver reported missing
 	BufMs     uint64  `json:"buf_ms"` // unacknowledged data in the send buffer
 }
 
-// Sender is the SRT caller of one tile. It always calls; while there is no connection the picture is not
-// kept back (old video is worthless), the receiver starts again at the next keyframe.
+// srtPayload: 7 TS packets per SRT packet, as FFmpeg, vMix and OBS send.
+const srtPayload = 1316
+
+// transportRate is the fixed rate of a CBR tile in bytes per second; the same formula as in media.cpp (muxrate).
+func transportRate(t TileConfig) float64 {
+	tracks, _ := soundTracks(t.Sound)
+	return (float64(t.Kbps)*1.12 + float64(len(tracks)*t.AudioKbps)*1.2) * 1000 / 8
+}
+
+// sendBuffer: 3 s at the sending limit (rate + 25 %) when that is more than libsrt's default (~12 MB), at most 36 MB.
+func sendBuffer(rate float64) int {
+	if b := rate * 1.25 * 3; b > 12e6 {
+		return int(min(b, 36e6))
+	}
+	return 0
+}
+
+// Sender is the SRT caller of one tile, on libsrt. libsrt paces the packets itself (one by one in its sending
+// thread, at most input rate + 25 %); this side only cuts the transport stream into 1316-byte packets.
+// While there is no connection the picture is not kept back (old video is worthless).
 type Sender struct {
 	tile   int
 	cfg    TileConfig
@@ -37,13 +54,17 @@ type Sender struct {
 	quit   chan struct{}
 	done   chan struct{}
 	stats  atomic.Pointer[SendStats]
+	keyReq func() // asks the media process for a key picture (keyreq.go)
+	keyMu  sync.Mutex
+	keys   keyLimiter
+	keyLog time.Time
 	drops  netDrops
 	connMu sync.Mutex
-	conn   srt.Conn
+	conn   *srtConn
 }
 
-func newSender(tile int, cfg TileConfig) *Sender {
-	s := &Sender{tile: tile, cfg: cfg, queue: make(chan []byte, 4096), quit: make(chan struct{}), done: make(chan struct{})}
+func newSender(tile int, cfg TileConfig, keyReq func()) *Sender {
+	s := &Sender{tile: tile, cfg: cfg, keyReq: keyReq, queue: make(chan []byte, 4096), quit: make(chan struct{}), done: make(chan struct{})}
 	s.drops.tile = tile
 	s.stats.Store(&SendStats{State: "connecting"})
 	go s.loop()
@@ -68,7 +89,7 @@ func (s *Sender) snapshot() *SendStats {
 }
 
 func (s *Sender) stop() {
-	close(s.quit)
+	close(s.quit) // also ends a call that waits (srtDial)
 	s.connMu.Lock()
 	if s.conn != nil {
 		s.conn.Close()
@@ -81,48 +102,55 @@ func (s *Sender) setState(state, errText string, since int64, reconnects int) {
 	st := *s.stats.Load()
 	st.State, st.Error, st.Since, st.Reconnect = state, errText, since, reconnects
 	if state != "connected" {
-		st.Mbps, st.RTTMs = 0, 0
+		st.Mbps, st.RTTMs, st.MaxMbps, st.BufMs = 0, 0, 0, 0
 	}
 	s.stats.Store(&st)
+}
+
+func (s *Sender) stopped() bool {
+	select {
+	case <-s.quit:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Sender) loop() {
 	defer close(s.done)
 	backoff := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 3 * time.Second}
 	attempt, reconnects := 0, 0
-	for {
-		select {
-		case <-s.quit:
-			s.setState("stopped", "", 0, reconnects)
-			return
-		default:
+	rate := transportRate(s.cfg)
+	for !s.stopped() {
+		conn, err := srtDial(s.cfg.Host, s.cfg.Port, srtOptions{LatencyMs: s.cfg.LatencyMs, StreamID: s.cfg.StreamID,
+			Passphrase: s.cfg.Passphrase, KeyLen: s.cfg.KeyLen, SndBuf: sendBuffer(rate)}, s.quit)
+		var limit string
+		if err == nil {
+			if limit, err = conn.SetRate(s.cfg.CBR, rate); err != nil {
+				conn.Close()
+			}
 		}
-		c := srt.DefaultConfig()
-		c.StreamId = s.cfg.StreamID
-		c.Passphrase = s.cfg.Passphrase
-		// The caller decides the key length; a listener (SRT Bridge, receiver) takes it from the handshake.
-		if s.cfg.Passphrase != "" && (s.cfg.KeyLen == 24 || s.cfg.KeyLen == 32) {
-			c.PBKeylen = s.cfg.KeyLen
-		}
-		lat := time.Duration(s.cfg.LatencyMs) * time.Millisecond
-		c.ReceiverLatency, c.PeerLatency = lat, lat
-		conn, err := srt.Dial("srt", targetAddr(s.cfg.Host, s.cfg.Port), c)
 		if err != nil {
+			if s.stopped() {
+				break
+			}
 			s.setState("connecting", err.Error(), 0, reconnects)
 			s.drain()
 			select {
 			case <-s.quit:
-				s.setState("stopped", "", 0, reconnects)
-				return
 			case <-time.After(backoff[min(attempt, len(backoff)-1)]):
 			}
 			attempt++
 			continue
 		}
-		log.Printf("tile %d: connected to %s (stream id %q)", s.tile+1, targetAddr(s.cfg.Host, s.cfg.Port), s.cfg.StreamID)
 		s.connMu.Lock()
 		s.conn = conn
 		s.connMu.Unlock()
+		if s.stopped() { // stop() may have looked before conn was set
+			conn.Close()
+			break
+		}
+		log.Printf("tile %d: connected to %s over libsrt (stream id %q, latency %d ms, limit %s)", s.tile+1, conn.Peer(), s.cfg.StreamID, s.cfg.LatencyMs, limit)
 		attempt = 0
 		s.drain() // what piled up while connecting is stale
 		s.setState("connected", "", time.Now().Unix(), reconnects)
@@ -131,6 +159,9 @@ func (s *Sender) loop() {
 		s.connMu.Lock()
 		s.conn = nil
 		s.connMu.Unlock()
+		if s.stopped() {
+			break
+		}
 		reconnects++
 		msg := "connection lost"
 		if err != nil {
@@ -139,6 +170,7 @@ func (s *Sender) loop() {
 		log.Printf("tile %d: %s", s.tile+1, msg)
 		s.setState("connecting", msg, 0, reconnects)
 	}
+	s.setState("stopped", "", 0, reconnects)
 }
 
 func (s *Sender) drain() {
@@ -151,69 +183,107 @@ func (s *Sender) drain() {
 	}
 }
 
-// pump sends 1316-byte payloads (7 TS packets); the media process writes whole TS packets.
-func (s *Sender) pump(conn srt.Conn) error {
-	const payload = 1316
+// pump cuts the transport stream into 1316-byte packets. The muxer hands over whole TS packets, one picture or
+// sound frame at a time; a rest shorter than 1316 bytes waits for the next block, at most 2 ms.
+func (s *Sender) pump(conn *srtConn) error {
+	s.forceKey("connected")
+	// The receiving side asks for key pictures over the same connection (keyreq.go).
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, err := conn.Read(buf)
+			if err != nil {
+				return
+			}
+			if isKeyRequest(buf[:n]) {
+				s.forceKey("asked by the receiver")
+			}
+		}
+	}()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	// CBR tiles go out evenly through the pacer; VBR tiles as they come.
-	var pace *pacer
-	var due <-chan time.Time
-	if s.cfg.CBR {
-		pace = newPacer(transportRate(s.cfg))
-		t := time.NewTicker(pacerTick)
-		defer t.Stop()
-		due = t.C
-	}
-	var st srt.Statistics
+	flush := time.NewTimer(time.Hour)
+	flush.Stop()
+	defer flush.Stop()
+	var rest [srtPayload]byte
+	restLen := 0
+	send := func(b []byte) error { _, err := conn.Write(b); return err }
 	lastAt, lastBytes := time.Now(), uint64(0)
-	lastDropped := uint64(0) // SRT counts from the start of each connection
+	lastDropped := uint64(0) // libsrt counts from the start of each connection
 	for {
 		select {
 		case <-s.quit:
 			return nil
 		case <-tick.C:
-			conn.Stats(&st)
-			cur := *s.stats.Load()
-			if d := time.Since(lastAt).Seconds(); d > 0 && st.Accumulated.ByteSent >= lastBytes {
-				cur.Mbps = float64(st.Accumulated.ByteSent-lastBytes) * 8 / 1e6 / d
+			if !conn.Connected() {
+				return errors.New("connection lost")
 			}
-			lastAt, lastBytes = time.Now(), st.Accumulated.ByteSent
-			cur.Bytes, cur.Lost, cur.BufMs = st.Accumulated.ByteSent, st.Accumulated.PktSendLoss, st.Instantaneous.MsSendBuf
-			cur.RTTMs = st.Instantaneous.MsRTT
-			cur.Sent = st.Accumulated.PktSent
-			cur.Retrans = st.Accumulated.PktRetrans
-			if n := st.Accumulated.PktSendDrop; n > lastDropped {
-				s.drops.add(n-lastDropped, 0, time.Now())
-				lastDropped = n
-			}
-			cur.Queue = len(s.queue)
-			if pace != nil {
-				cur.PaceMs = int(float64(pace.waiting()) / pace.rate * 1000)
-			}
-			s.stats.Store(&cur)
-		case <-due:
-			kept, err := pace.send(conn, payload)
-			if err != nil {
-				return err
-			}
-			if !kept {
-				s.drops.add(0, 1, time.Now())
-			}
-		case b := <-s.queue:
-			if pace != nil {
-				pace.add(b)
+			st, ok := conn.Stats()
+			if !ok {
 				continue
 			}
-			// Each block from the muxer is a whole number of TS packets (it flushes after every packet),
-			// so it goes out at once: up to 1316 bytes per SRT packet, the last one may be shorter.
-			for len(b) > 0 {
-				n := min(len(b), payload)
-				if _, err := conn.Write(b[:n]); err != nil {
+			cur := *s.stats.Load()
+			if d := time.Since(lastAt).Seconds(); d > 0 && st.bytesSent >= lastBytes {
+				cur.Mbps = float64(st.bytesSent-lastBytes) * 8 / 1e6 / d
+			}
+			lastAt, lastBytes = time.Now(), st.bytesSent
+			cur.Bytes, cur.Lost, cur.BufMs = st.bytesSent, st.pktSndLoss, uint64(st.sndBufMs)
+			cur.RTTMs, cur.MaxMbps = st.rttMs, st.maxMbps
+			cur.Sent, cur.Retrans = st.pktSent, st.pktRetrans
+			if st.pktSndDrop > lastDropped {
+				// libsrt threw packets away that were too late to arrive within the latency
+				s.drops.add(st.pktSndDrop-lastDropped, 0, time.Now())
+				lastDropped = st.pktSndDrop
+				s.forceKey("SRT dropped data")
+			}
+			cur.Queue = len(s.queue)
+			s.stats.Store(&cur)
+		case <-flush.C:
+			if restLen > 0 {
+				if err := send(rest[:restLen]); err != nil {
 					return err
 				}
+				restLen = 0
+			}
+		case b := <-s.queue:
+			if restLen > 0 {
+				n := copy(rest[restLen:], b)
+				restLen += n
 				b = b[n:]
+				if restLen < srtPayload {
+					continue // the timer still runs
+				}
+				flush.Stop()
+				if err := send(rest[:]); err != nil {
+					return err
+				}
+				restLen = 0
+			}
+			for len(b) >= srtPayload {
+				if err := send(b[:srtPayload]); err != nil {
+					return err
+				}
+				b = b[srtPayload:]
+			}
+			if len(b) > 0 {
+				restLen = copy(rest[:], b)
+				flush.Reset(2 * time.Millisecond)
 			}
 		}
+	}
+}
+
+// forceKey has the media process encode its next picture as a key picture, at most every 500 ms.
+func (s *Sender) forceKey(why string) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	now := time.Now()
+	if s.keyReq == nil || !s.keys.allow(now, 500*time.Millisecond) {
+		return
+	}
+	s.keyReq()
+	if now.Sub(s.keyLog) >= 10*time.Second {
+		s.keyLog = now
+		log.Printf("tile %d: key picture (%s; logged at most every 10 s)", s.tile+1, why)
 	}
 }
