@@ -1,4 +1,4 @@
-# fastvideo SRT sender 0.2.8 (up to 4K)  
+# fastvideo SRT sender 0.2.9 (up to 4K)  
 
 Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for an overview of the package.
 
@@ -33,7 +33,7 @@ Two UHD channels were tested at up to 60p through the full **Sender → Bridge �
 
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 0.2.8](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.2.8). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 0.2.9](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.2.9). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
 3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT or NDI input, or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
 4. To receive a return stream, configure the listener connection on the receive tile and select SDI, OMT or NDI as the output.
