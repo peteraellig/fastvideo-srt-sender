@@ -271,15 +271,37 @@ func (m *mediaProcess) snapshot() (json.RawMessage, []byte, string) {
 	return m.status, m.jpeg, m.err
 }
 
+// A process that fails right away with the same error again and again (e.g. "Invalid SDI port", 155 times in one log)
+// fills the log. From the 3rd identical quick failure on, the tries are no longer logged one by one; the tile shows the
+// error. The restart itself stays as fast as before (Peter 2026-12-06: keeping the output on air comes first - a slower
+// retry was tried and taken back): every 3 s, after a long run at once.
+const (
+	quickFail     = 30 * time.Second // shorter runs count as "failed right away"
+	sameFailQuiet = 3                // identical quick failures in a row before the tries are logged no more
+)
+
 func (m *mediaProcess) loop() {
 	defer close(m.done)
+	var lastMsg string
+	same := 0 // identical quick failures in a row
 	for {
 		start := time.Now()
-		err := m.runOnce()
-		m.mu.Lock()
+		err := m.runOnce(same >= sameFailQuiet)
+		msg := "the media process ended"
 		if err != nil {
-			m.err = err.Error()
+			msg = err.Error()
 		}
+		quick := time.Since(start) < quickFail
+		if quick && msg == lastMsg {
+			same++
+		} else {
+			if same >= sameFailQuiet {
+				log.Printf("media %s: the same error came %d times in a row before this", m.source, same)
+			}
+			same, lastMsg = 1, msg
+		}
+		m.mu.Lock()
+		m.err = msg
 		m.status = nil
 		m.mu.Unlock()
 		select {
@@ -287,10 +309,15 @@ func (m *mediaProcess) loop() {
 			return
 		default:
 		}
-		log.Printf("media %s ended: %v", m.source, err)
+		switch {
+		case same < sameFailQuiet:
+			log.Printf("media %s ended: %s", m.source, msg)
+		case same == sameFailQuiet:
+			log.Printf("media %s ended: %s - %d times in a row; it keeps being restarted every 3 s, the next tries are not logged until the error changes", m.source, msg, same)
+		}
 		// Restart: quickly after a long run, after 3 s when it fails right away.
 		wait := 3 * time.Second
-		if time.Since(start) > 30*time.Second {
+		if !quick {
 			wait = 500 * time.Millisecond
 		}
 		select {
@@ -301,7 +328,7 @@ func (m *mediaProcess) loop() {
 	}
 }
 
-func (m *mediaProcess) runOnce() error {
+func (m *mediaProcess) runOnce(quiet bool) error {
 	args := m.args
 	if previewMap != "" {
 		args = append(append([]string{}, args...), "--preview-map", previewMap)
@@ -326,15 +353,21 @@ func (m *mediaProcess) runOnce() error {
 	m.setStdin(stdin)
 	m.starts.Add(1)
 	defer m.setStdin(nil)
-	log.Printf("media %s started: %s", m.source, strings.Join(m.args, " "))
+	if !quiet {
+		log.Printf("media %s started: %s", m.source, strings.Join(m.args, " "))
+	}
 	var lastErr string
 	var errMu sync.Mutex
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
 			line := sc.Text()
-			log.Printf("media %s: %s", m.source, line)
-			if strings.HasPrefix(line, "ERROR ") {
+			isErr := strings.HasPrefix(line, "ERROR ")
+			// quiet retry: the error line is the known one (a different one is logged by loop, the message changes)
+			if !quiet || !isErr {
+				log.Printf("media %s: %s", m.source, line)
+			}
+			if isErr {
 				errMu.Lock()
 				lastErr = strings.TrimPrefix(line, "ERROR ")
 				errMu.Unlock()
@@ -364,12 +397,33 @@ func (m *mediaProcess) runOnce() error {
 		return errors.New(lastErr)
 	}
 	if werr != nil {
-		return werr
+		return crashText(werr)
 	}
 	if rerr != nil && rerr != io.EOF {
 		return rerr
 	}
 	return errors.New("the media process ended")
+}
+
+// crashText names a crash exit code (NTSTATUS 0xC...): "exit status 3221225477" said nothing. The media process normally
+// writes the details itself (crash_report.h, an ERROR line, which wins over this); this covers what it cannot catch.
+func crashText(err error) error {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return err
+	}
+	code := uint32(ee.ExitCode())
+	if code&0xC0000000 != 0xC0000000 {
+		return err
+	}
+	name := map[uint32]string{
+		0xC0000005: "access violation", 0xC00000FD: "stack overflow", 0xC0000374: "heap corrupted",
+		0xC0000409: "fast fail / stack buffer overrun", 0xC0000135: "a DLL is missing", 0xC0000142: "a DLL could not start",
+	}[code]
+	if name != "" {
+		name = ", " + name
+	}
+	return fmt.Errorf("the media process crashed (0x%08X%s)", code, name)
 }
 
 func (m *mediaProcess) read(r *bufio.Reader) error {
