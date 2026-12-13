@@ -22,9 +22,10 @@ type SendStats struct {
 	MaxMbps   float64 `json:"max_mbps"` // sending limit libsrt works with (input rate + overhead)
 	Overflow  uint64  `json:"overflow"` // TS chunks dropped because libsrt did not take them in time
 	Reconnect int     `json:"reconnects"`
-	Bytes     uint64  `json:"bytes"`  // on the wire, including retransmissions
-	Lost      uint64  `json:"lost"`   // packets the receiver reported missing
-	BufMs     uint64  `json:"buf_ms"` // unacknowledged data in the send buffer
+	Bytes     uint64  `json:"bytes"`      // on the wire, including retransmissions
+	Lost      uint64  `json:"lost"`       // packets the receiver reported missing
+	BufMs     uint64  `json:"buf_ms"`     // unacknowledged data in the send buffer
+	Latency   int     `json:"latency_ms"` // latency in use: the higher one of both sides
 }
 
 // srtPayload: 7 TS packets per SRT packet, as FFmpeg, vMix and OBS send.
@@ -228,7 +229,7 @@ func (s *Sender) pump(conn *srtConn) error {
 			}
 			lastAt, lastBytes = time.Now(), st.bytesSent
 			cur.Bytes, cur.Lost, cur.BufMs = st.bytesSent, st.pktSndLoss, uint64(st.sndBufMs)
-			cur.RTTMs, cur.MaxMbps = st.rttMs, st.maxMbps
+			cur.RTTMs, cur.MaxMbps, cur.Latency = st.rttMs, st.maxMbps, st.sndTsbPdMs
 			cur.Sent, cur.Retrans = st.pktSent, st.pktRetrans
 			if st.pktSndDrop > lastDropped {
 				// libsrt threw packets away that were too late to arrive within the latency

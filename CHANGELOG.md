@@ -1,5 +1,14 @@
 # fastvideo SRT Sender changelog
 
+## 0.2.12 · 13 December 2026
+
+- While connected, each tile shows the negotiated SRT latency. If the other end requires a higher latency, the tile also shows your configured value in parentheses.
+
+## 0.2.11 · 13 December 2026
+
+- Each sender tile now sends each video frame immediately, without waiting for audio, and includes the frame length so the receiver can process it without waiting for the next frame. This reduced latency by about 55 ms in testing.
+- Audio and video now arrive in sync. Previously, audio could lag behind video by up to 30 ms.
+
 ## 0.2.10 · 6 December 2026
 
 - Improved error handling.

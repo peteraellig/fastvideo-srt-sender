@@ -192,14 +192,16 @@ public:
         // fills a 1 s buffer left the CBR mux up to ~340 ms after its DTS, and vMix (plays by PCR) stuttered every key
         // picture, at 35 Mbit/s rhythmically (Peter 2026-12-03). Our receiver decodes at once, for it this changes nothing.
         fmt->max_delay=std::clamp(delayMs,0,2000)*1000;
-        // Clean interleaving stays (video waits for audio); this only caps the wait if audio stops altogether.
-        fmt->max_interleave_delta=500000;
         vs=avformat_new_stream(fmt,nullptr);avcodec_parameters_from_context(vs->codecpar,video);vs->time_base={1,90000};
         for(auto* a:audio){AVStream* s=avformat_new_stream(fmt,nullptr);avcodec_parameters_from_context(s->codecpar,a);s->time_base={1,90000};as.push_back(s);}
         AVDictionary* o=nullptr;av_dict_set(&o,"mpegts_flags","resend_headers",0);av_dict_set(&o,"flush_packets","1",0);
         // True CBR on the wire: the muxer fills with null packets up to a fixed transport rate, so a black or still
         // picture does not make the stream smaller (encoders do not pad by themselves).
         if(muxrate>0)av_dict_set_int(&o,"muxrate",muxrate,0);
+        // Low latency (0.2.11): the picture's PES carries its length, so a receiver hands it out with its last byte
+        // instead of waiting for the next picture (20 ms at 50p). One sound frame per PES: sound is not held back
+        // until several frames are collected.
+        av_dict_set(&o,"omit_video_pes_length","0",0);av_dict_set(&o,"pes_payload_size","0",0);
         r=avformat_write_header(fmt,&o);av_dict_free(&o);if(r<0){close();throw std::runtime_error("mpegts header: "+averr(r));}
     }
     ~TsMux(){if(fmt){av_write_trailer(fmt);}close();}
@@ -207,7 +209,10 @@ public:
     // track -1 = picture, otherwise the sound track
     void write(AVPacket* p,AVRational from,int track){
         AVStream* st=track<0?vs:track<int(as.size())?as[size_t(track)]:nullptr;if(!st)return;p->stream_index=st->index;av_packet_rescale_ts(p,from,st->time_base);
-        int r=av_interleaved_write_frame(fmt,p);if(r<0)LOG("MUX_ERROR ch="<<ch<<" "<<averr(r));
+        // Written at once, not interleaved: interleaving held every picture until sound of the same time had arrived
+        // (33 ms, measured 2026-12-13).
+        // A sound frame is flushed out too: the muxer would keep it until the next one comes (21 ms late).
+        int r=av_write_frame(fmt,p);if(r>=0&&track>=0)r=av_write_frame(fmt,nullptr);if(r<0)LOG("MUX_ERROR ch="<<ch<<" "<<averr(r));
     }
 };
 

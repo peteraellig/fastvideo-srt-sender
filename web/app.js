@@ -235,6 +235,11 @@ function drawSendLevels(i) {
   setBars($('.levels', tiles[i]), lv, Math.max(8, lv.length), sent);
 }
 
+// The latency in use is the higher one of both sides: while connected the tile shows that one.
+function latencyText(set, s) {
+  const used = s && s.state === 'connected' ? s.latency_ms : 0;
+  return used && used !== set ? `${num(used)} ms (set ${num(set)})` : `${num(set)} ms`;
+}
 function renderTile(i) {
   const t = state.tiles[i], c = t.config, box = tiles[i];
   const inp = t.input, m = t.media, s = t.srt, live = s && s.state === 'connected';
@@ -251,7 +256,7 @@ function renderTile(i) {
   const retransPct = s && s.sent ? 100 * s.retrans / s.sent : 0;
   setKpis($('.kpis', box), [
     ['Mbit/s', live ? num(s.mbps, 2) : '–'],
-    ['RTT ms', live ? num(s.rtt_ms, s.rtt_ms < 10 ? 1 : 0) : '–', live && s.rtt_ms * 4 > c.latency ? 'warn' : ''],
+    ['RTT ms', live ? num(s.rtt_ms, s.rtt_ms < 10 ? 1 : 0) : '–', live && s.rtt_ms * 4 > (s.latency_ms || c.latency) ? 'warn' : ''],
     [budget ? `ms of ${num(budget)}` : 'ms/picture', m && m.encode_ms ? num(m.encode_ms, 1) : '–', level(share, 60, 85)],
     // Encoder: pictures this PC did not manage in time. Net: data given up by SRT or by the full send queue.
     [m && !m.settled && m.start_drops ? 'Start drops' : 'Encoder drops', m ? num(m.dropped) : '–', m && m.dropped ? 'warn' : ''],
@@ -275,7 +280,7 @@ function renderTile(i) {
     ['Pipeline', m && m.path ? `${m.path.toUpperCase()} · prep ${num(m.prepare_ms, 1)} ms` : '–'],
     ['NVENC preset', !t.encoder || t.encoder.endsWith('_nvenc') ? c.preset || 'p4' : '–'],
     ['Stream ID', c.streamid || '–'],
-    ['Latency', `${num(c.latency)} ms` + (state.has_passphrase[i] ? ` · 🔒 AES-${(c.keylen || 16) * 8}` : '')],
+    ['Latency', latencyText(c.latency, s) + (state.has_passphrase[i] ? ` · 🔒 AES-${(c.keylen || 16) * 8}` : '')],
     ['Connected', live ? duration(s.since) : '–'],
     ['Reconnects', s ? num(s.reconnects) : '–'],
     ['Sent', s ? bytes(s.bytes) : '–'],
@@ -360,7 +365,7 @@ function renderReceiver() {
   $('#recvTile').classList.toggle('live', v.on && !!live);
   setKpis($('#recvKpis'), [
     ['Mbit/s on wire', live ? num(s.mbps, 2) : '–'],
-    ['RTT ms', live ? num(s.rtt_ms, s.rtt_ms < 10 ? 1 : 0) : '–', live && s.rtt_ms * 4 > r.latency ? 'warn' : ''],
+    ['RTT ms', live ? num(s.rtt_ms, s.rtt_ms < 10 ? 1 : 0) : '–', live && s.rtt_ms * 4 > (s.latency_ms || r.latency) ? 'warn' : ''],
     ['Decoded fps', m && m.signal ? num(m.fps, 1) : '–'],
     ['Decode errors', m ? num(m.errors) : '–', m && m.errors ? 'warn' : ''],
   ]);
@@ -373,7 +378,7 @@ function renderReceiver() {
     ['Audio', (m && m.audio ? m.audio : '–') + (r.sound && r.sound !== 'all' ? ` → ${recvSoundLabel(r.sound).replace(/ · .*/, '')}` : '')],
     ['Frames', m ? num(m.frames) : '–'],
     ['Stream ID', r.streamid || '–'],
-    ['Latency', `${num(r.latency)} ms`],
+    ['Latency', latencyText(r.latency, s)],
     ['Connected', live ? duration(s.since) : '–'],
     ['Reconnects', s ? num(s.reconnects) : '–'],
     ['Received', s ? bytes(s.bytes) : '–'],
