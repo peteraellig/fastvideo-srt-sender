@@ -65,6 +65,7 @@ extern "C" {
 #include "cpu_convert.h"
 #include "crash_report.h"
 #include "param_repeat.h"
+#include "test_fault.h"
 
 #ifndef SENDER_VERSION
 #define SENDER_VERSION "0.0.0"
@@ -216,6 +217,16 @@ public:
     }
 };
 
+// After a reset of the graphics driver the device is gone for good in this process: the tiles went on over the slow CPU
+// path without anybody noticing. The process ends instead, at once (tidying up a lost device may hang), and the
+// controller starts a new one on the working driver (0.2.13).
+static void endIfGpuLost(){
+    const HRESULT r=fault::due("gpulost")?DXGI_ERROR_DEVICE_REMOVED:gpu::Device::lost();if(r==S_OK)return;
+    char code[16];std::snprintf(code,sizeof code,"0x%08lx",(unsigned long)r);
+    LOG("ERROR the graphics driver was reset (device lost, "<<code<<"): the media process starts anew");
+    TerminateProcess(GetCurrentProcess(),3);
+}
+
 // ---- one tile: scale, encode, mux ----
 struct TileConfig {int ch=1;std::string enc="h264_nvenc";int width=0,height=0,kbps=8000;std::vector<std::pair<int,int>> tracks{{0,1}};int audioKbps=192; // each track: left and right input channel (0-based)
     std::string preset="p4";bool cbr=true;bool refresh=false;int keySeconds=0;int bufferMs=100;};
@@ -261,7 +272,7 @@ private:
         MmThread mm;
         for(;;){Shared p;{std::unique_lock l(m);cv.wait(l,[this]{return stop||!q.empty();});if(stop)return;p=std::move(q.front());q.pop_front();}
             try{if(p->frame.Type==OMTFrameType_Video)video(*p);else audio(*p);}
-            catch(const std::exception& e){setError(e.what());closeAll();std::this_thread::sleep_for(std::chrono::milliseconds(500));}
+            catch(const std::exception& e){endIfGpuLost();setError(e.what());closeAll();std::this_thread::sleep_for(std::chrono::milliseconds(500));}
         }
     }
     void open(const OMTMediaFrame& f){
@@ -280,7 +291,7 @@ private:
                 spec.gpuFrames=scaler->frames;venc=openVideoEncoder(spec,err);
                 if(!venc)throw std::runtime_error(err);
                 onGpu=true;
-            }catch(const std::exception& e){LOG("GPU_PATH_OFF ch="<<cfg.ch<<" "<<e.what());scaler.reset();spec.gpuFrames=nullptr;gpuBroken=true;}
+            }catch(const std::exception& e){endIfGpuLost();LOG("GPU_PATH_OFF ch="<<cfg.ch<<" "<<e.what());scaler.reset();spec.gpuFrames=nullptr;gpuBroken=true;}
         }
         if(!venc){
             venc=openVideoEncoder(spec,err);
@@ -324,6 +335,7 @@ private:
     void video(const InputPacket& p){
         auto& f=p.frame;Key k{f.Width,f.Height,f.FrameRateN,f.FrameRateD,bool(f.Flags&OMTVideoFlags_Interlaced)};
         if(!venc||!(k==key))open(f);
+        if(cfg.ch==1&&fault::due("encoder"))Sleep(INFINITE);
         auto t0=std::chrono::steady_clock::now();
         // A source may set its clock back (vMix did on 2026-12-01 when a source was switched, on all outputs at once).
         // Then the time line goes on from the last picture; a small step back only moves this one picture as before.
@@ -517,6 +529,55 @@ static TileConfig parseTile(const std::string& s){
     if(t.ch<1||t.ch>8||t.kbps<300||t.kbps>100000||t.tracks.size()>8||t.audioKbps<64||t.audioKbps>384)throw std::runtime_error("invalid --stream "+s);
     return t;
 }
+// Tiles are switched while the process runs (0.2.14): lines "add <--stream text>" and "remove <ch>" on stdin, carried out
+// by the main loop. An encoder is closed on its own thread, so the other tiles do not wait for it; a tile that starts
+// again waits until its old encoder is gone, two of them must not write under the same number.
+static std::mutex commandMu;static std::deque<std::string> commands;
+static void readCommands(){
+    std::string line;
+    while(std::getline(std::cin,line)){
+        if(!line.empty()&&line.back()=='\r')line.pop_back();
+        if(line=="quit")break;
+        if(line.rfind("key ",0)==0){int ch=std::atoi(line.c_str()+4);if(ch>=0&&ch<65)keyRequest[ch]=true;}
+        else if(line.rfind("add ",0)==0||line.rfind("remove ",0)==0){std::lock_guard l(commandMu);commands.push_back(line);}
+    }
+    running=false;
+}
+// Pictures lost while a tile starts are not interesting: after 5 s without a new one the count starts at zero.
+// Without such a pause the count stays as it is (a real problem).
+struct DropCount{uint64_t seen=0,base=0;int quiet=0;bool settled=false;};
+struct Tile{std::unique_ptr<TileWorker> worker;DropCount drops;};
+struct Closing{int ch;std::shared_ptr<std::atomic<bool>> done;std::thread thread;};
+class TileSet {
+    std::vector<Closing> closing;
+    struct Waiting{TileConfig cfg;std::chrono::steady_clock::time_point since;};std::vector<Waiting> waiting;
+public:
+    std::vector<Tile> tiles;
+    void add(const TileConfig& t){waiting.push_back({t,std::chrono::steady_clock::now()});}
+    void remove(int ch){
+        std::erase_if(waiting,[ch](const Waiting& w){return w.cfg.ch==ch;});
+        for(auto it=tiles.begin();it!=tiles.end();++it)if(it->worker->config().ch==ch){
+            auto done=std::make_shared<std::atomic<bool>>(false);
+            closing.push_back({ch,done,std::thread([w=std::move(it->worker),done,ch]()mutable{w.reset();*done=true;LOG("TILE_CLOSED ch="<<ch);})});
+            tiles.erase(it);return;}
+    }
+    void step(){
+        {std::lock_guard l(commandMu);
+         while(!commands.empty()){const std::string line=std::move(commands.front());commands.pop_front();
+            try{if(line[0]=='a')add(parseTile(line.substr(4)));else remove(std::atoi(line.c_str()+7));}
+            catch(const std::exception& e){LOG("COMMAND_ERROR "<<e.what());}}}
+        for(auto it=closing.begin();it!=closing.end();)if(*it->done){it->thread.join();it=closing.erase(it);}else ++it;
+        for(auto it=waiting.begin();it!=waiting.end();){
+            const int ch=it->cfg.ch;
+            if(std::none_of(closing.begin(),closing.end(),[ch](const Closing& c){return c.ch==ch;})){
+                keyRequest[ch]=false;tiles.push_back({std::make_unique<TileWorker>(it->cfg),{}});it=waiting.erase(it);continue;}
+            // An encoder stuck in the driver never closes: a new process is the only way to get this tile running again.
+            if(std::chrono::steady_clock::now()-it->since>std::chrono::seconds(5)){
+                LOG("ERROR the old encoder of tile "<<ch<<" does not close: the media process starts anew");TerminateProcess(GetCurrentProcess(),3);}
+            ++it;}
+    }
+    ~TileSet(){tiles.clear();for(auto& c:closing)c.thread.join();}
+};
 static int send(const std::string& source,const std::vector<TileConfig>& tiles,const ChartSetup& chart){
     MmThread mm;
     std::unique_ptr<MediaInput> input;std::string sourceName;
@@ -526,16 +587,15 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
     else if(source.rfind("omt:",0)==0){input=std::make_unique<OmtInput>(source.substr(4));sourceName=input->name();}
     else if(source.rfind("ndi:",0)==0){input=std::make_unique<NdiInput>(source.substr(4));sourceName=input->name();}
     else throw std::runtime_error("unknown source "+source);
-    std::vector<std::unique_ptr<TileWorker>> workers;for(auto& t:tiles)workers.push_back(std::make_unique<TileWorker>(t));
+    TileSet set;for(auto& t:tiles)set.add(t);set.step();
     PreviewWorker preview;
-    std::thread stdinReader([]{std::string line;while(std::getline(std::cin,line)){if(line=="quit")break;if(line.rfind("key ",0)==0){int ch=std::atoi(line.c_str()+4);if(ch>=0&&ch<65)keyRequest[ch]=true;}}running=false;});stdinReader.detach();
+    std::thread(readCommands).detach();
     auto lastVideo=std::chrono::steady_clock::now()-std::chrono::seconds(10);auto lastStatus=std::chrono::steady_clock::now();
     int w=0,h=0,n=0,d=1;bool inter=false;uint64_t videoFrames=0,lastFrames=0;
     float peak[32]={};int soundChannels=0; // highest level of each input channel since the last status
-    // Pictures lost while a tile starts are not interesting: after 5 s without a new one the count starts at zero.
-    // Without such a pause the count stays as it is (a real problem).
-    struct DropCount{uint64_t seen=0,base=0;int quiet=0;bool settled=false;};std::vector<DropCount> drops(workers.size());
     while(running){
+        if(fault::due("freeze"))Sleep(INFINITE);
+        set.step();
         OMTMediaFrame* f=input->read(100);
         if(f){
             auto p=std::make_shared<InputPacket>();p->frame=*f;
@@ -546,26 +606,26 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
                 fastLevels(block,0,soundChannels,soundChannels);}
             else continue;
             p->frame.Data=nullptr;if(f->Type==OMTFrameType_Video)p->gpuSlot=std::make_shared<gpu::Slot>();Shared shared=p;
-            for(auto& wk:workers)wk->push(shared);
+            for(auto& t:set.tiles)t.worker->push(shared);
             if(f->Type==OMTFrameType_Video)preview.offer(shared);
         }
         auto now=std::chrono::steady_clock::now();
         if(now-lastStatus>=std::chrono::seconds(1)){
+            endIfGpuLost();
             double secs=std::chrono::duration<double>(now-lastStatus).count();lastStatus=now;bool signal=now-lastVideo<std::chrono::milliseconds(500);
             std::ostringstream o;o<<"{\"source\":"<<jsonStr(source)<<",\"name\":"<<jsonStr(sourceName)<<",\"signal\":"<<(signal?"true":"false")
               <<",\"width\":"<<w<<",\"height\":"<<h<<",\"rate_n\":"<<n<<",\"rate_d\":"<<d<<",\"interlaced\":"<<(inter?"true":"false")<<",\"fps\":"<<std::lround(double(videoFrames-lastFrames)/secs*10)/10.0<<",\"levels\":[";
             for(int c=0;c<soundChannels;++c){if(c)o<<',';o<<(peak[c]>0.00001f?std::lround(20*std::log10(peak[c])):-100);peak[c]=0;}
             o<<"],\"tiles\":[";
             lastFrames=videoFrames;
-            for(size_t i=0;i<workers.size();++i){auto& wk=*workers[i];if(i)o<<',';uint64_t cnt=wk.encodeCount.exchange(0),us=wk.encodeUs.exchange(0),prep=wk.prepareUs.exchange(0);
-                auto& dc=drops[i];uint64_t raw=wk.dropped.load();
+            for(size_t i=0;i<set.tiles.size();++i){auto& wk=*set.tiles[i].worker;if(i)o<<',';uint64_t cnt=wk.encodeCount.exchange(0),us=wk.encodeUs.exchange(0),prep=wk.prepareUs.exchange(0);
+                auto& dc=set.tiles[i].drops;uint64_t raw=wk.dropped.load();
                 if(!dc.settled){if(cnt&&raw==dc.seen)++dc.quiet;else dc.quiet=0;dc.seen=raw;if(dc.quiet>=5){dc.settled=true;dc.base=raw;LOG("TILE_SETTLED ch="<<wk.config().ch<<" start_drops="<<raw);}}
                 o<<"{\"ch\":"<<wk.config().ch<<",\"enc\":"<<jsonStr(wk.config().enc)<<",\"out\":"<<jsonStr(wk.outName())<<",\"frames\":"<<wk.frames.load()<<",\"dropped\":"<<(raw-dc.base)<<",\"start_drops\":"<<(dc.settled?dc.base:raw)<<",\"settled\":"<<(dc.settled?"true":"false")
                  <<",\"encode_ms\":"<<(cnt?std::lround(double(us)/cnt/100)/10.0:0)<<",\"prepare_ms\":"<<(cnt?std::lround(double(prep)/cnt/100)/10.0:0)<<",\"path\":"<<(wk.onGpu?"\"gpu\"":"\"cpu\"")<<",\"bytes\":"<<wk.bytes.load()<<",\"error\":"<<jsonStr(wk.lastError())<<'}';}
             o<<"]}";emitJson(3,0,o.str());
         }
     }
-    workers.clear();
     return 0;
 }
 
@@ -585,7 +645,9 @@ struct StdinRing {
     std::mutex m;std::condition_variable cv;
     std::atomic<uint64_t> overflowBytes{0},fill{0},peak{0};
 };
-static StdinRing stdinRing;
+// Never freed: the reading thread is detached and may still write into it while the process ends after an error
+// (access violation at the end, found 2026-12-22).
+static StdinRing& stdinRing=*new StdinRing;
 struct OutItem {AVFrame* frame=nullptr;int64_t time=0;rx::Rate rate;bool interlaced=false;bool preview=false;};
 struct OutQueue {std::mutex m;std::condition_variable cv;std::deque<OutItem> items;bool stop=false;std::atomic<uint64_t> skipped{0};};
 static OutQueue outQ;
@@ -675,6 +737,7 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
     std::atomic<int64_t> sendUs{0},sendCount{0},soundWaitMaxUs{0}; // output->picture() per picture; decoder waiting for om (sound)
     std::atomic<int> w{0},h{0},rn{0},rd{1};std::atomic<bool> inter{false};
     std::atomic<uint64_t> frames{0},errors{0};std::atomic<int64_t> lastFrameMs{-100000};
+    std::atomic<int> downloadFails{0}; // in a row
     // Sound level for the tile: highest level of each received channel since the last status (all tracks in a row,
     // vMix 4x stereo = channels 1..8). Guarded by tm.
     float peak[64]={};std::vector<int> trackChannels;int64_t lastSoundMs=-100000;
@@ -808,7 +871,9 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
                                 if(ok&&ph!=h){std::memmove(cpu->data[0]+size_t(pw)*h,cpu->data[1],size_t(pw)*h/2);cpu->data[1]=cpu->data[0]+size_t(pw)*h;}
                                 cpu->width=w;cpu->height=h;}}
                         else if(cpu)ok=av_hwframe_transfer_data(cpu,it.frame,0)>=0; // 10 bit and the like: FFmpeg allocates
-                        if(!ok){++errors;av_frame_free(&cpu);av_frame_free(&it.frame);continue;}
+                        if(fault::due("download"))ok=false;
+                        if(!ok){++errors;++downloadFails;av_frame_free(&cpu);av_frame_free(&it.frame);continue;}
+                        downloadFails=0;
                         cpu->color_range=it.frame->color_range;av_frame_free(&it.frame);it.frame=cpu;
                         downloadUs+=usUntilNow(x0);++downloadCount;}
                     if(it.preview)makePreview(it.frame);
@@ -876,7 +941,11 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
             emit(5,0,nullptr,0);
             LOG("BEHIND "<<std::lround(double(dropped)*1000.0/byteRate)<<" ms of stream skipped ("<<dropped<<" bytes), key picture requested");
         };
+        // A decoder that worked and then delivers nothing more (graphics driver reset) only counted errors and stayed black
+        // for good (0.2.13). Packets it was given since its last picture; a pause in the stream does not count.
+        int fedWithoutPicture=0;
         while(running){
+            if(gotFrame&&fault::due("stuck"))Sleep(INFINITE);
             r=av_read_frame(fmt,pkt);if(r<0)break;
             checkBehind(nowMs());
             {const int64_t now=nowMs();
@@ -905,7 +974,9 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
                 if(startsClean(pkt,startCodec)||nowMs()-waitKeySince>3000)waitKey=false;
                 else{av_packet_unref(pkt);continue;}}
             auto d0=std::chrono::steady_clock::now();auto since=[](auto a){return int64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-a).count());};
-            int s=avcodec_send_packet(dec,pkt);av_packet_unref(pkt);decodeUs+=since(d0);
+            int s=gotFrame&&fault::due("decoder")?AVERROR_EXTERNAL:avcodec_send_packet(dec,pkt);av_packet_unref(pkt);decodeUs+=since(d0);
+            if(gotFrame&&++fedWithoutPicture>=100&&nowMs()-lastFrameMs>5000)throw std::runtime_error("the decoder delivers no pictures any more: starting anew");
+            if(downloadFails>=100)throw std::runtime_error("the pictures do not come back from the graphics card any more: starting anew");
             // Joined in the middle of a picture group: until the next key frame the decoder has no SPS/PPS and refuses
             // packets as invalid data. Those counted as decoder failures and moved a working hardware decoder to the next
             // candidate (2026-12-01: cuda -> d3d11va -> qsv -> restart). Before the first picture they count 1/15 now.
@@ -913,7 +984,7 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
             // A hardware decoder that never delivers a picture: move on to the next candidate.
             if(!gotFrame&&(badPackets>=5||++silentPackets>=200)){badPackets=silentPackets=joinRefused=0;if(!openNext())throw std::runtime_error("no decoder produces pictures: "+derr);continue;}
             for(;;){d0=std::chrono::steady_clock::now();if(avcodec_receive_frame(dec,fr1)<0){decodeUs+=since(d0);break;}decodeUs+=since(d0);++timedFrames;
-                gotFrame=true;++frames;lastFrameMs=nowMs();w=fr1->width;h=fr1->height;
+                gotFrame=true;fedWithoutPicture=0;++frames;lastFrameMs=nowMs();w=fr1->width;h=fr1->height;
                 // Interlaced: as the stream says (H.264 picture timing), or by the marker of a FastVideo sender.
                 const bool flagged=(fr1->flags&AV_FRAME_FLAG_INTERLACED)!=0;markedInterlaced=false;
                 for(int k=0;k<fr1->nb_side_data;++k){const AVFrameSideData* sd=fr1->side_data[k];if(sd->type==AV_FRAME_DATA_SEI_UNREGISTERED&&sd->size>=18&&!std::memcmp(sd->data,ilace::uuid,16))markedInterlaced=true;}
@@ -934,7 +1005,7 @@ static int receive(const std::vector<std::string>& cands,const std::string& outS
                     if(previewDue)lastPreview=t;
                 }
                 if(previewDue&&!queued){lastPreview=t;AVFrame* use=fr1; // no output: only the preview needs the picture
-                    if(hw){av_frame_unref(sw);const auto x0=std::chrono::steady_clock::now();if(av_hwframe_transfer_data(sw,fr1,0)<0){++errors;av_frame_unref(fr1);continue;}
+                    if(hw){av_frame_unref(sw);const auto x0=std::chrono::steady_clock::now();if(av_hwframe_transfer_data(sw,fr1,0)<0){++errors;++downloadFails;av_frame_unref(fr1);continue;}downloadFails=0;
                         downloadUs+=since(x0);++downloadCount;sw->color_range=fr1->color_range;use=sw;}
                     makePreview(use);}
                 av_frame_unref(fr1);

@@ -174,10 +174,7 @@ func (e *Engine) saveProduction(name string) error {
 		return err
 	}
 	path := filepath.Join(e.productionDir(), name+".json")
-	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	if err := writeSynced(path, b); err != nil {
 		return err
 	}
 	e.cfg.Production = name

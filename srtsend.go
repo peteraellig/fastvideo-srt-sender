@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type SendStats struct {
 	Lost      uint64  `json:"lost"`       // packets the receiver reported missing
 	BufMs     uint64  `json:"buf_ms"`     // unacknowledged data in the send buffer
 	Latency   int     `json:"latency_ms"` // latency in use: the higher one of both sides
+	KeyAsked  bool    `json:"key_asked"`  // the receiving side has asked for a key picture since the tile started (keyreq.go)
 }
 
 // srtPayload: 7 TS packets per SRT packet, as FFmpeg, vMix and OBS send.
@@ -59,13 +61,15 @@ type Sender struct {
 	keyMu  sync.Mutex
 	keys   keyLimiter
 	keyLog time.Time
+	asked  atomic.Bool
+	after  <-chan struct{} // closed when what was stopping has ended (stopList)
 	drops  netDrops
 	connMu sync.Mutex
 	conn   *srtConn
 }
 
-func newSender(tile int, cfg TileConfig, keyReq func()) *Sender {
-	s := &Sender{tile: tile, cfg: cfg, keyReq: keyReq, queue: make(chan []byte, 4096), quit: make(chan struct{}), done: make(chan struct{})}
+func newSender(tile int, cfg TileConfig, keyReq func(), after <-chan struct{}) *Sender {
+	s := &Sender{tile: tile, cfg: cfg, keyReq: keyReq, after: after, queue: make(chan []byte, 4096), quit: make(chan struct{}), done: make(chan struct{})}
 	s.drops.tile = tile
 	s.stats.Store(&SendStats{State: "connecting"})
 	go s.loop()
@@ -86,6 +90,7 @@ func (s *Sender) write(b []byte) {
 func (s *Sender) snapshot() *SendStats {
 	st := *s.stats.Load()
 	st.Drops, st.Overflow = s.drops.values(time.Now())
+	st.KeyAsked = s.asked.Load()
 	return &st
 }
 
@@ -119,6 +124,12 @@ func (s *Sender) stopped() bool {
 
 func (s *Sender) loop() {
 	defer close(s.done)
+	if !waitFor(s.after, s.quit) {
+		return
+	}
+	who := fmt.Sprintf("tile %d", s.tile+1)
+	var fails failLog
+	var short shortLinks
 	backoff := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 3 * time.Second}
 	attempt, reconnects := 0, 0
 	rate := transportRate(s.cfg)
@@ -135,6 +146,7 @@ func (s *Sender) loop() {
 			if s.stopped() {
 				break
 			}
+			fails.failed(who, err)
 			s.setState("connecting", err.Error(), 0, reconnects)
 			s.drain()
 			select {
@@ -153,6 +165,8 @@ func (s *Sender) loop() {
 		}
 		log.Printf("tile %d: connected to %s over libsrt (stream id %q, latency %d ms, limit %s)", s.tile+1, conn.Peer(), s.cfg.StreamID, s.cfg.LatencyMs, limit)
 		attempt = 0
+		fails.connected()
+		at := time.Now()
 		s.drain() // what piled up while connecting is stale
 		s.setState("connected", "", time.Now().Unix(), reconnects)
 		err = s.pump(conn)
@@ -168,8 +182,20 @@ func (s *Sender) loop() {
 		if err != nil {
 			msg = err.Error()
 		}
-		log.Printf("tile %d: %s", s.tile+1, msg)
+		wait, note := short.ended(time.Since(at))
+		if note != "" {
+			msg = note
+		}
+		if note == "" || short.n == shortLinkLimit {
+			log.Printf("%s: %s", who, msg)
+		}
 		s.setState("connecting", msg, 0, reconnects)
+		if wait > 0 {
+			select {
+			case <-s.quit:
+			case <-time.After(wait):
+			}
+		}
 	}
 	s.setState("stopped", "", 0, reconnects)
 }
@@ -197,6 +223,7 @@ func (s *Sender) pump(conn *srtConn) error {
 				return
 			}
 			if isKeyRequest(buf[:n]) {
+				s.asked.Store(true)
 				s.forceKey("asked by the receiver")
 			}
 		}

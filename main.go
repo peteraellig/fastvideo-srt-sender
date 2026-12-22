@@ -37,13 +37,17 @@ func main() {
 	initJob()
 	noPowerThrottling()
 
-	cfg, err := loadConfig(*cfgPath)
+	cfg, note, err := loadConfig(*cfgPath)
 	if err != nil {
 		fatal("The configuration could not be read:\n" + err.Error())
 	}
 	ln, err := listenWeb(cfg.WebAddr)
 	if err != nil {
 		fatal(fmt.Sprintf("The interface could not be opened on %s.\nIs FastVideo Sender running already?\n\n%v", cfg.WebAddr, err))
+	}
+	keepCrashReport(*logPath) // after the port is taken: a second start must not touch the file of the running one
+	if note != "" && !*headless {
+		go showError(note) // the program goes on meanwhile
 	}
 	initPreviewControl()
 	setPreviewRate(cfg.PreviewFPS)

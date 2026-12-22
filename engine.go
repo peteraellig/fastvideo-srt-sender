@@ -27,7 +27,9 @@ type Engine struct {
 	ndiErr     string   // e.g. NDI runtime not installed
 	speechErr  string                   // last Piper failure (guarded by speechMu)
 	media      map[string]*mediaProcess // by source
-	mediaSig   map[string]string        // arguments the running process was started with
+	mediaSig   map[string]string        // arguments the running process was started with, without its tiles
+	stopping   stopList                 // SRT connections that are ending in the background
+	ending     stopList                 // the same for media processes
 	senders    [4]*Sender
 	sendTo     [4]atomic.Pointer[Sender]       // read by deliver without e.mu (a media process may be stopped while e.mu is held)
 	keyTo      [4]atomic.Pointer[mediaProcess] // media process of each send tile, for key picture requests (keyreq.go)
@@ -120,26 +122,28 @@ func (e *Engine) stopAll() {
 	defer e.mu.Unlock()
 	for i, s := range e.senders {
 		if s != nil {
-			s.stop()
+			e.stopping.add(s.stop)
 			e.senders[i] = nil
 			e.sendTo[i].Store(nil)
 		}
 	}
 	for src, m := range e.media {
-		m.stop()
+		e.ending.add(m.stop)
 		delete(e.media, src)
 		delete(e.mediaSig, src)
 	}
 	e.stopReceiverLocked()
+	e.stopping.wait()
+	e.ending.wait()
 }
 
 func (e *Engine) stopReceiverLocked() {
 	if e.recv != nil {
-		e.recv.stop()
+		e.stopping.add(e.recv.stop)
 		e.recv = nil
 	}
 	if e.recvMedia != nil {
-		e.recvMedia.stop()
+		e.ending.add(e.recvMedia.stop)
 		e.recvMedia = nil
 	}
 }
@@ -208,18 +212,18 @@ func (e *Engine) applyReceiverLocked() {
 		e.stopReceiverLocked() // the caller feeds this process, so it goes with it
 	}
 	if e.recv != nil && (!run || e.recv.cfg != r) {
-		e.recv.stop()
+		e.stopping.add(e.recv.stop)
 		e.recv = nil
 	}
 	if !run {
 		return
 	}
 	if e.recvMedia == nil {
-		e.recvMedia = startMedia("recv", args, nil)
+		e.recvMedia = startMedia("recv", args, nil, nil, e.ending.settled())
 		e.recvSig = sig
 	}
 	if e.recv == nil {
-		e.recv = newReceiver(r, e.recvMedia.feed, e.recvMedia.keyEvents)
+		e.recv = newReceiver(r, e.recvMedia.feed, e.recvMedia.keyEvents, e.stopping.settled())
 	}
 }
 
@@ -242,13 +246,13 @@ func flag01(b bool) int {
 	return 0
 }
 
-// applyLocked brings processes and callers in line with the configuration. A media process is only restarted
-// when its own tiles changed, so changing tile 4 does not interrupt tiles 1-3 on another input.
+// applyLocked brings processes and callers in line with the configuration. Tiles are switched in the running media
+// process of their input (setStreams), so the other tiles on it go on undisturbed.
 func (e *Engine) applyLocked() {
 	if e.probing {
 		return
 	}
-	want := map[string][]string{}  // media key (source, or chart:N) -> --stream specs
+	want := map[string]map[int]string{} // media key (source, or chart:N) -> --stream text by tile number
 	chart := map[string][]string{} // chart:N -> --chart-* arguments
 	for i := range e.cfg.Tiles {
 		t := e.cfg.Tiles[i]
@@ -275,7 +279,10 @@ func (e *Engine) applyLocked() {
 		if t.Source == "chart" {
 			chart[key] = e.chartArgs(i)
 		}
-		want[key] = append(want[key], fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d,ir=%d,key=%d,vbv=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR), flag01(isRefresh(t.Keyframes)), keySeconds(t.Keyframes), bufferMs(t.Keyframes)))
+		if want[key] == nil {
+			want[key] = map[int]string{}
+		}
+		want[key][i+1] = fmt.Sprintf("ch=%d,enc=%s,w=%d,h=%d,kbps=%d,audio=%s,abitrate=%d,preset=%s,cbr=%d,ir=%d,key=%d,vbv=%d", i+1, enc, w, h, t.Kbps, soundArgument(t.Sound), t.AudioKbps, t.nvencPreset(), flag01(t.CBR), flag01(isRefresh(t.Keyframes)), keySeconds(t.Keyframes), bufferMs(t.Keyframes))
 	}
 	// callers
 	for i := range e.cfg.Tiles {
@@ -283,37 +290,33 @@ func (e *Engine) applyLocked() {
 		run := t.On && e.tileErr[i] == ""
 		s := e.senders[i]
 		if s != nil && (!run || s.cfg.Host != t.Host || s.cfg.Port != t.Port || s.cfg.StreamID != t.StreamID || s.cfg.Passphrase != t.Passphrase || s.cfg.KeyLen != t.KeyLen || s.cfg.LatencyMs != t.LatencyMs || s.cfg.CBR != t.CBR || transportRate(s.cfg) != transportRate(t)) {
-			s.stop()
+			e.stopping.add(s.stop)
 			e.senders[i] = nil
 		}
 		if run && e.senders[i] == nil {
-			e.senders[i] = newSender(i, t, e.keyFunc(i))
+			e.senders[i] = newSender(i, t, e.keyFunc(i), e.stopping.settled())
 		}
 		e.sendTo[i].Store(e.senders[i])
 	}
 	// media processes; the signature of a test chart process holds its format and text too
-	sigOf := func(src string) string {
-		return strings.Join(append(append([]string{}, chart[src]...), want[src]...), "\x1f")
-	}
+	sigOf := func(src string) string { return strings.Join(chart[src], "\x1f") }
 	for src, m := range e.media {
-		if sigOf(src) != e.mediaSig[src] {
-			m.stop()
+		if len(want[src]) == 0 || sigOf(src) != e.mediaSig[src] {
+			e.ending.add(m.stop)
 			delete(e.media, src)
 			delete(e.mediaSig, src)
 		}
 	}
 	for src, specs := range want {
-		if _, ok := e.media[src]; ok {
+		if m, ok := e.media[src]; ok {
+			m.setStreams(specs)
 			continue
 		}
 		args := []string{"--send", "--source", src}
 		if strings.HasPrefix(src, "chart:") {
 			args = append([]string{"--send", "--source", "chart"}, chart[src]...)
 		}
-		for _, s := range specs {
-			args = append(args, "--stream", s)
-		}
-		e.media[src] = startMedia(src, args, e.deliver)
+		e.media[src] = startMedia(src, args, specs, e.deliver, e.ending.settled())
 		e.mediaSig[src] = sigOf(src)
 	}
 	for i := range e.keyTo {
@@ -520,6 +523,9 @@ func (e *Engine) state() State {
 						ts.Media = x
 						if x.Error != "" && ts.Error == "" {
 							ts.Error = x.Error
+						}
+						if h := m.hang.Load(); h != nil && ts.Error == "" && h.tileStuck(i+1) {
+							ts.Error = "the encoder of this tile hangs; stop and start the tile"
 						}
 					}
 				}

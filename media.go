@@ -28,6 +28,11 @@ func mediaExe() string {
 			return p
 		}
 	}
+	if p, err := filepath.Abs(filepath.Join("bin", "sender-media.exe")); err == nil {
+		if _, err := os.Stat(p); err == nil {
+			return p // go test, run in the source folder
+		}
+	}
 	return filepath.Join(exeDir(), "sender-media.exe")
 }
 
@@ -189,6 +194,8 @@ type mediaFrame struct {
 type mediaProcess struct {
 	source        string
 	args          []string
+	streamMu      sync.Mutex     // held while a process starts, so no change of the tiles falls in between
+	streams       map[int]string // send process: the tiles it runs (--stream text by tile number)
 	onTS          func(ch int, b []byte)
 	mu            sync.Mutex
 	status        json.RawMessage
@@ -203,12 +210,31 @@ type mediaProcess struct {
 	in            io.WriteCloser // stdin of the running process (receive mode pipes TS into it)
 	starts        atomic.Uint64  // process starts; a receiving tile asks for a key picture after each (keyreq.go)
 	keyWanted     atomic.Uint64  // the decoder threw away a backlog and needs a key picture (kind 5, since 0.2.5)
+	hang          atomic.Pointer[hangWatch] // of the running process (hang.go)
+	hangAt        time.Time                 // last restart because of a hang (loop only)
 }
 
-func startMedia(source string, args []string, onTS func(int, []byte)) *mediaProcess {
-	m := &mediaProcess{source: source, args: args, onTS: onTS, quit: make(chan struct{}), done: make(chan struct{})}
-	go m.loop()
+// startMedia: after (may be nil) is closed when what is still stopping has ended (stopList).
+func startMedia(source string, args []string, streams map[int]string, onTS func(int, []byte), after <-chan struct{}) *mediaProcess {
+	m := &mediaProcess{source: source, args: args, streams: streams, onTS: onTS, quit: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		defer close(m.done)
+		if waitFor(after, m.quit) {
+			m.loop()
+		}
+	}()
 	return m
+}
+
+// setStreams switches tiles on, off or over in the running process (0.2.14). Before, the process was started again and
+// all tiles on the same input lost about a second.
+func (m *mediaProcess) setStreams(want map[int]string) {
+	m.streamMu.Lock()
+	defer m.streamMu.Unlock()
+	for _, line := range streamCommands(m.streams, want) {
+		m.feed([]byte(line + "\n")) // not running: the next start takes the new tiles
+	}
+	m.streams = want
 }
 
 func (m *mediaProcess) stop() {
@@ -281,7 +307,6 @@ const (
 )
 
 func (m *mediaProcess) loop() {
-	defer close(m.done)
 	var lastMsg string
 	same := 0 // identical quick failures in a row
 	for {
@@ -329,9 +354,24 @@ func (m *mediaProcess) loop() {
 }
 
 func (m *mediaProcess) runOnce(quiet bool) error {
-	args := m.args
+	m.streamMu.Lock()
+	starting := true
+	started := func() {
+		if starting {
+			starting = false
+			m.streamMu.Unlock()
+		}
+	}
+	defer started()
+	args := append([]string{}, m.args...)
+	for ch := 1; ch <= 8; ch++ {
+		if s := m.streams[ch]; s != "" {
+			args = append(args, "--stream", s)
+		}
+	}
+	shown := strings.Join(args, " ")
 	if previewMap != "" {
-		args = append(append([]string{}, args...), "--preview-map", previewMap)
+		args = append(args, "--preview-map", previewMap)
 	}
 	cmd := command(args...)
 	stdin, err := cmd.StdinPipe()
@@ -351,10 +391,11 @@ func (m *mediaProcess) runOnce(quiet bool) error {
 	}
 	attachJob(cmd)
 	m.setStdin(stdin)
+	started()
 	m.starts.Add(1)
 	defer m.setStdin(nil)
 	if !quiet {
-		log.Printf("media %s started: %s", m.source, strings.Join(m.args, " "))
+		log.Printf("media %s started: %s", m.source, shown)
 	}
 	var lastErr string
 	var errMu sync.Mutex
@@ -387,10 +428,37 @@ func (m *mediaProcess) runOnce(quiet bool) error {
 		case <-stopped:
 		}
 	}()
+	// A process that hangs is ended here, loop starts a new one (hang.go).
+	watch := newHangWatch()
+	m.hang.Store(watch)
+	hung := make(chan string, 1)
+	lastHang := m.hangAt
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stopped:
+				return
+			case <-t.C:
+			}
+			if why := watch.tick(!lastHang.IsZero() && time.Since(lastHang) < hangSpareOthers); why != "" {
+				hung <- why
+				cmd.Process.Kill()
+				return
+			}
+		}
+	}()
 	rerr := m.read(bufio.NewReaderSize(stdout, 1<<20))
 	close(stopped)
 	cmd.Process.Kill()
 	werr := cmd.Wait()
+	select {
+	case why := <-hung:
+		m.hangAt = time.Now()
+		return errors.New(why)
+	default:
+	}
 	errMu.Lock()
 	defer errMu.Unlock()
 	if lastErr != "" {
@@ -461,6 +529,9 @@ func (m *mediaProcess) read(r *bufio.Reader) error {
 		case 5:
 			m.keyWanted.Add(1)
 		case 3:
+			if h := m.hang.Load(); h != nil {
+				h.status(data)
+			}
 			m.mu.Lock()
 			m.status = data
 			m.err = ""

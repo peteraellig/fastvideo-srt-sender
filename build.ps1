@@ -9,6 +9,9 @@ try {
     $version = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION'))).Trim()
     & $go vet ./...
     if ($LASTEXITCODE -ne 0) { throw 'go vet failed' }
+    # With bin\*-media.exe built, this also switches tiles in the real media process (TestLiveTiles).
+    & $go test -count=1 .
+    if ($LASTEXITCODE -ne 0) { throw 'go test failed' }
     & $go build -trimpath -buildvcs=false -ldflags "-H windowsgui -s -w -X main.version=$version" -o bin\fastvideo-sender.exe .
     if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
     # libsrt, loaded by the Go program (srtlib.go); built by third_party\build-srt.cmd

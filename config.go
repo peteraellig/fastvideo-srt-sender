@@ -331,19 +331,19 @@ func targetAddr(host string, port int) string { return net.JoinHostPort(host, fm
 
 var cfgMu sync.Mutex
 
-func loadConfig(path string) (Config, error) {
+// firstConfig: the settings of a new installation.
+func firstConfig() Config {
 	c := defaultConfig()
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		for i := range c.Tiles {
-			c.Tiles[i].migrateSound()
-			c.Tiles[i].migrateKeyframes()
-		}
-		return c, saveConfig(path, c)
+	for i := range c.Tiles {
+		c.Tiles[i].migrateSound()
+		c.Tiles[i].migrateKeyframes()
 	}
-	if err != nil {
-		return c, err
-	}
+	return c
+}
+
+// parseConfig reads the settings file, also one of an older version (loadConfig: safefile.go).
+func parseConfig(path string, b []byte) (Config, error) {
+	c := defaultConfig()
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF}) // a BOM from Notepad
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
@@ -374,7 +374,7 @@ func loadConfig(path string) (Config, error) {
 	return c, nil
 }
 
-// saveConfig writes atomically: a half written file never replaces a good one.
+// saveConfig writes atomically: a half written file never replaces a good one (safefile.go).
 func saveConfig(path string, c Config) error {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
@@ -383,9 +383,5 @@ func saveConfig(path string, c Config) error {
 		return err
 	}
 	os.MkdirAll(filepath.Dir(path), 0o700)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeConfigFile(path, b)
 }

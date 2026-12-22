@@ -9,6 +9,8 @@ if (-not (Test-Path $iscc)) { throw 'Inno Setup (ISCC.exe) not found' }
 $running = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $root 'bin'), [StringComparison]::OrdinalIgnoreCase) }
 if ($running) { throw 'Close fastvideo SRT sender (the copy in bin) first.' }
 
+& (Join-Path $root 'tools\Check-Shared.ps1') | Out-Host
+
 # Every setup gets its own version (Peter's rule): if a setup with this version was built already,
 # the last number goes up by one first.
 $versionFile = Join-Path $root 'VERSION'

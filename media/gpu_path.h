@@ -81,10 +81,16 @@ public:
     // Intel for Quick Sync - the Intel adapter with the most own memory, so an Arc card wins over the graphics
     // in the processor (PC .104: Arc B580 + UHD 770; Quick Sync without a device picks the first one it finds).
     static std::shared_ptr<Device> get(Vendor v=Vendor::nvidia){
-        static std::mutex m;static std::shared_ptr<Device> one[2];std::lock_guard l(m);
-        auto& d=one[v==Vendor::intel?1:0];
+        auto& a=all();std::lock_guard l(a.m);
+        auto& d=a.one[v==Vendor::intel?1:0];
         if(!d){auto n=std::make_shared<Device>();n->open(v);d=n;}
         return d;
+    }
+    // S_OK, or why a device in use is gone (driver reset or update). It never comes back within this process.
+    static HRESULT lost(){
+        auto& a=all();std::lock_guard l(a.m);
+        for(auto& d:a.one)if(d)if(HRESULT r=d->device->GetDeviceRemovedReason();r!=S_OK)return r;
+        return S_OK;
     }
     std::shared_ptr<Picture> upload(const uint8_t* uyvy,int stride,int width,int height){
         std::unique_ptr<Picture> p;
@@ -101,6 +107,8 @@ public:
         return std::shared_ptr<Picture>(p.release(),[self](Picture* x){std::lock_guard l(self->poolMutex);if(self->free.size()<8)self->free.emplace_back(x);else delete x;});
     }
 private:
+    struct All{std::mutex m;std::shared_ptr<Device> one[2];};
+    static All& all(){static All a;return a;}
     std::mutex poolMutex;std::vector<std::unique_ptr<Picture>> free;
     void open(Vendor v){
         std::string adapter;

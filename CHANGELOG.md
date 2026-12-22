@@ -1,6 +1,14 @@
 # fastvideo SRT Sender changelog
 
-## 0.2.13 · 22 December 2026
+## 0.2.14 · 22 December 2026
+
+- Starting, stopping or reconfiguring a tile no longer interrupts other tiles that share its input. Previously, their video would drop out for about a second.
+- Stop responds immediately, even while the tile is connecting.
+- If the other end repeatedly closes the connection as soon as it opens, the tile now warns you. This can happen when another device is already sending with the same Stream ID. The sender now retries at most twice per second, down from up to seven times per second.
+- With **On request** selected, the sending tile warns you if the receiver never requests a keyframe. For vMix or OBS, select **Key picture every 2 s**.
+- The log now explains why each tile failed to connect.
+
+### Also included from 0.2.13
 
 - The app now detects when video processing stalls and restarts it automatically, usually within 6 to 10 seconds. Previously, the stream could freeze while the tile still looked normal.
 - After a graphics driver reset, the app resumes using the GPU. Previously, outgoing streams switched to CPU encoding until you restarted the app, and incoming video could stay black.

@@ -292,7 +292,7 @@ function renderTile(i) {
     ['Send limit', live ? `${num(s.max_mbps, 1)} Mbit/s` : '–'],
     ['Overflow', s ? num(s.overflow) : '–'],
   ]);
-  $('.msg', box).textContent = c.on ? (t.error || (s && !live ? s.error : '') || '') : '';
+  $('.msg', box).textContent = c.on ? (t.error || (s && !live ? s.error : '') || keyWarning(c, s, live)) : '';
   $('.msg', box).title = $('.msg', box).textContent;
   const btn = $('.tileFoot button', box);
   btn.textContent = c.on ? 'Stop' : 'Start';
@@ -818,6 +818,12 @@ setInterval(refresh, 1000);
 pollPreviews();
 
 // Short text of the key picture setting for the Codec fact.
+// "On request" needs a receiver that asks (fastvideo receiver, also through SRT Bridge). vMix and OBS never do: after lost
+// data their picture stays broken. A fastvideo receiver asks as soon as it is connected, so 10 s are plenty.
+function keyWarning(c, s, live) {
+  if (!live || s.key_asked || ['key1', 'key2', 'refresh'].includes(c.keyframes) || Date.now() / 1000 - s.since < 10) return '';
+  return '▲ No receiver asks for key pictures: for vMix or OBS choose "Key picture every 2 s"';
+}
 function keyframesText(k) {
   return ({ key1: 'key 1 s', key2: 'key 2 s', refresh: 'intra refresh' })[k] || 'key on request';
 }

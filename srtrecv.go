@@ -34,11 +34,12 @@ type Receiver struct {
 	stats  atomic.Pointer[RecvStats]
 	connMu sync.Mutex
 	conn   *srtConn
+	after  <-chan struct{} // closed when what was stopping has ended (stopList)
 	starts func() uint64 // media process starts + its key picture wishes (keyreq.go, media.go keyEvents)
 }
 
-func newReceiver(cfg ReceiverConfig, feed func([]byte) error, starts func() uint64) *Receiver {
-	r := &Receiver{starts: starts, cfg: cfg, feed: feed, quit: make(chan struct{}), done: make(chan struct{})}
+func newReceiver(cfg ReceiverConfig, feed func([]byte) error, starts func() uint64, after <-chan struct{}) *Receiver {
+	r := &Receiver{after: after, starts: starts, cfg: cfg, feed: feed, quit: make(chan struct{}), done: make(chan struct{})}
 	r.stats.Store(&RecvStats{State: "connecting"})
 	go r.loop()
 	return r
@@ -65,6 +66,11 @@ func (r *Receiver) setState(state, errText string, since int64, reconnects int) 
 
 func (r *Receiver) loop() {
 	defer close(r.done)
+	if !waitFor(r.after, r.quit) {
+		return
+	}
+	who := "receiver"
+	var fails failLog
 	backoff := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 3 * time.Second}
 	attempt, reconnects := 0, 0
 	for {
@@ -77,6 +83,7 @@ func (r *Receiver) loop() {
 		conn, err := srtDial(r.cfg.Host, r.cfg.Port, srtOptions{LatencyMs: r.cfg.LatencyMs, StreamID: r.cfg.StreamID,
 			Passphrase: r.cfg.Passphrase, KeyLen: r.cfg.KeyLen}, r.quit)
 		if err != nil {
+			fails.failed(who, err)
 			r.setState("connecting", err.Error(), 0, reconnects)
 			select {
 			case <-r.quit:
@@ -99,6 +106,7 @@ func (r *Receiver) loop() {
 		}
 		log.Printf("receiver: connected to %s over libsrt (stream id %q)", conn.Peer(), r.cfg.StreamID)
 		attempt = 0
+		fails.connected()
 		r.setState("connected", "", time.Now().Unix(), reconnects)
 		err = r.pump(conn)
 		conn.Close()
