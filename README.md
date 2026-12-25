@@ -6,7 +6,7 @@ Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for a closer lo
 
 **Manuals** · [Tally](https://fastvideo.ch/srt-tally.html) · [Talkback](https://fastvideo.ch/srt-talkback.html) · [PTZ](https://fastvideo.ch/srt-ptz.html)
 
-**[Download Sender 1.0.11 for Windows](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.11)** · [Data channel setup](#data-channel-setup) · [Build from source](#build-from-source)
+**[Download Sender 1.0.11 for Windows](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.11)** 
 
 **fastvideo SRT** · [Sender](https://github.com/peteraellig/fastvideo-srt-sender) · [Bridge](https://github.com/peteraellig/srt-bridge/releases/latest) · [Receiver](https://github.com/peteraellig/fastvideo-srt-receiver)
 
