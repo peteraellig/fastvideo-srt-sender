@@ -67,10 +67,14 @@ func productionName(name string) (string, error) {
 // settingsOf is the part of the configuration a production holds. Whether something is running is not part of it.
 func settingsOf(c Config) Production {
 	p := Production{DefaultHost: c.DefaultHost, DefaultPort: c.DefaultPort, DefaultLatency: c.DefaultLatency, PreviewFPS: c.PreviewFPS, ChartFormat: c.ChartFormat, ChartNoSpeech: c.ChartNoSpeech, Tiles: c.Tiles, Receiver: c.Receiver}
+	// validate also fills in standards (key length, preset) that tiles never edited do not have yet. readProduction
+	// does the same; without it such a setup would count as changed right after saving.
 	for i := range p.Tiles {
 		p.Tiles[i].On = false
+		p.Tiles[i].validate()
 	}
 	p.Receiver.On = false
+	p.Receiver.validate()
 	return p
 }
 
@@ -157,6 +161,89 @@ func (e *Engine) productionStateLocked() ProductionState {
 	return st
 }
 
+// writeProductionLocked stores the present setup in a file.
+func (e *Engine) writeProductionLocked(path string) error {
+	p := settingsOf(e.cfg)
+	p.Saved = time.Now().Format("2006-01-02 15:04:05")
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeSynced(path, b)
+}
+
+// saveAsStart is the name the window «Save as» offers. It has no folder: the window is for other places than the list,
+// and Windows begins where the last file was.
+func (e *Engine) saveAsStart() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	name := e.cfg.Production
+	if name == "" {
+		name = "production"
+	}
+	return name + ".json"
+}
+
+// saveProductionAs stores the setup where the window «Save as» says. In the folder of the list it becomes the present
+// production; anywhere else (a USB stick) only the file is written, and list and present production stay.
+func (e *Engine) saveProductionAs(path string) (name string, listed bool, err error) {
+	if !strings.EqualFold(filepath.Ext(path), ".json") {
+		path += ".json"
+		if _, err := os.Stat(path); err == nil { // Windows has asked about the name without the ending
+			return "", false, fmt.Errorf("%q exists already, choose it in the window to replace it", filepath.Base(path))
+		}
+	}
+	name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	if sameFolder(filepath.Dir(path), e.productionDir()) {
+		return name, true, e.saveProduction(name)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return name, false, e.writeProductionLocked(path)
+}
+
+// importProduction copies a production file into the list, without loading it. replace is asked when the name is
+// taken; "" = not replaced.
+func (e *Engine) importProduction(path string, replace func(name string) bool) (string, error) {
+	name, err := productionName(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	if err != nil {
+		return "", err
+	}
+	if sameFolder(filepath.Dir(path), e.productionDir()) {
+		return "", fmt.Errorf("%q is in the list already", name)
+	}
+	if _, err := readProduction(path); err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var is struct { // any JSON file can be read as a production with standard values
+		Tiles    []json.RawMessage `json:"tiles"`
+		Receiver json.RawMessage   `json:"receiver"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\ufeff")), &is) != nil || len(is.Tiles) != 4 || is.Receiver == nil {
+		return "", fmt.Errorf("%q is not a production of fastvideo SRT sender", filepath.Base(path))
+	}
+	to := filepath.Join(e.productionDir(), name+".json")
+	if _, err := os.Stat(to); err == nil && !replace(name) {
+		return "", nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := os.MkdirAll(e.productionDir(), 0o700); err != nil {
+		return "", err
+	}
+	if err := writeSynced(to, b); err != nil {
+		return "", err
+	}
+	if strings.EqualFold(e.cfg.Production, name) {
+		e.rememberProductionLocked() // the running setup now differs from it
+	}
+	return name, nil
+}
+
 func (e *Engine) saveProduction(name string) error {
 	name, err := productionName(name)
 	if err != nil {
@@ -164,17 +251,11 @@ func (e *Engine) saveProduction(name string) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	p := settingsOf(e.cfg)
-	p.Saved = time.Now().Format("2006-01-02 15:04:05")
-	b, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(e.productionDir(), 0o700); err != nil {
 		return err
 	}
 	path := filepath.Join(e.productionDir(), name+".json")
-	if err := writeSynced(path, b); err != nil {
+	if err := e.writeProductionLocked(path); err != nil {
 		return err
 	}
 	e.cfg.Production = name

@@ -41,10 +41,11 @@ type Engine struct {
 	recvErr    string
 	sys        *sysMonitor
 	prodStored *Production // the current production as stored, nil without one
+	tallyKick  chan struct{} // the tally or the tiles have changed (nditally.go)
 }
 
 func newEngine(cfg Config, path string) *Engine {
-	return &Engine{cfg: cfg, cfgPath: path, media: map[string]*mediaProcess{}, mediaSig: map[string]string{}, probing: true}
+	return &Engine{cfg: cfg, cfgPath: path, media: map[string]*mediaProcess{}, mediaSig: map[string]string{}, probing: true, tallyKick: make(chan struct{}, 1)}
 }
 
 // start checks the encoders first (nothing else may use them during the check), then starts the tiles.
@@ -327,6 +328,7 @@ func (e *Engine) applyLocked() {
 		e.keyTo[i].Store(m)
 	}
 	e.applyReceiverLocked()
+	e.tallyChanged()
 }
 
 // deliver hands TS bytes from a media process to the caller of that tile.

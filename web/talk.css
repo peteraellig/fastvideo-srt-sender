@@ -1,0 +1,33 @@
+/* Card «Talkback» (talk.js). The same file in receiver and sender. Every line keeps its height, whatever it says. */
+#talkCard { margin-bottom: 10px; }
+#talkDlg { position: fixed; z-index: 20; inset: 0 auto auto 0; width: min(900px, 96vw); margin: 0; padding: 0; border: 2px solid var(--edge); border-radius: 10px; background: var(--card); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
+#talkDlg #talkCard { margin: 0; border: 0; } #talkDlg .tbHead { cursor: move; touch-action: none; user-select: none; }
+#talkDlg .tbSlider { grid-template-columns: 62px minmax(0, 1fr) 64px; }
+.tbHead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 18px; align-items: center; min-height: 32px; }
+.tbHead h2 { font-size: 15px; margin: 0; }
+.tbLine { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 700; color: var(--dim); }
+.tbLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbLine i { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 2px dashed #5d6f92; }
+.tbLine.wait { color: var(--wait-text); } .tbLine.wait i { border: 3px solid #e0a030; }
+.tbLine.live { color: var(--ok-text); } .tbLine.live i { border: 2px solid #b8ffe0; background: #2fc486; }
+.tbLine.bad { color: var(--bad); } .tbLine.bad i { border: 3px solid #e5483c; border-radius: 50%; }
+.tbNote { font-size: 12.5px; color: var(--ok-text); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tbNote.err { color: var(--bad); }
+.tbMute { width: 230px; font-weight: 700; padding: 6px 10px; background: #16284a; color: var(--text); border: 2px solid var(--edge); }
+.tbMute.muted { background: #a3141f; color: #fff; border: 2px dashed #fff; }
+.tbListen { width: 140px; padding: 4px 8px; background: #16284a; color: var(--text); border: 2px solid var(--edge); }
+.tbListen.muted { background: #a3141f; color: #fff; border: 2px dashed #fff; font-weight: 700; }
+.tbSides { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.tbSide { min-width: 0; }
+.tbSide > label:first-child { display: block; } .tbSide > label:first-child select { display: block; width: 100%; }
+.tbState { height: 20px; margin-top: 4px; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tbState.err { color: var(--bad); font-weight: 700; }
+.tbMeter { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr) 52px; gap: 3px 8px; align-items: center; font-size: 11px; margin: 4px 0 8px; }
+.tbTrack { height: 10px; background: #0b1220; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.tbTrack i { display: block; height: 100%; width: 0; background: var(--accent2); }
+.tbOff { display: none; position: absolute; left: 20px; right: 60px; top: 0; bottom: 0; align-items: center; justify-content: center; border: 2px solid #ff6b6b; border-radius: 4px; background: repeating-linear-gradient(135deg, #a3141f 0 10px, #74101a 10px 20px); color: #fff; font-size: 15px; letter-spacing: 3px; line-height: 1; }
+.tbMeter.off .tbOff { display: flex; }
+.tbDb { text-align: right; color: var(--dim); }
+.tbSlider { display: grid; grid-template-columns: 62px minmax(0, 1fr) 72px; gap: 8px; align-items: center; margin-bottom: 4px; min-height: 28px; }
+.tbSlider input { width: 100%; margin: 0; } .tbSlider select { grid-column: 2 / 4; width: 100%; }
+.tbValue { text-align: right; }
+.tbLast { display: flex; align-items: center; gap: 14px; min-height: 28px; white-space: nowrap; overflow: hidden; }
+.tbGate { font-weight: 700; } .tbFacts { margin-left: auto; }

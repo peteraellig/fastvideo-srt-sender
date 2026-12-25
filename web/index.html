@@ -6,6 +6,7 @@
 <title>fastvideo SRT sender</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="talk.css">
 </head>
 <body>
 <header class="top">
@@ -45,34 +46,53 @@
   </section>
 
   <section class="tile general" id="general">
-    <div class="tileHead"><div class="title"><h2>General setup</h2><span class="sub" id="prodSub"></span></div><button class="ghost" id="chartOpen" title="Test chart: format for all tiles and the text each send tile shows, to identify the lines before a production">Test chart …</button><button class="primary" id="helpOpen">Help</button></div>
-    <h3>Productions</h3>
-    <div class="prodRow">
-      <label>Stored productions<select id="prodList" size="7"></select></label>
-      <div class="prodButtons">
-        <button class="primary" id="prodLoad">Load</button>
-        <button class="ghost" id="prodDelete">Delete</button>
-        <button class="ghost" id="prodFolder" title="Open the folder with the production files, for example to copy them to another PC">Open folder</button>
+    <div class="tileHead"><div class="title"><h2>General setup</h2></div><button class="ghost" id="chartOpen" title="Test chart: format for all tiles and the text each send tile shows, to identify the lines before a production">Test chart …</button><button class="primary" id="helpOpen">Help</button></div>
+    <div class="gCols">
+      <div class="gCol">
+        <div class="gBox gProd">
+          <div class="gHead"><h3>Productions</h3><span class="gNote" id="prodMsg"></span></div>
+          <div class="prodRow">
+            <select id="prodList" size="7" aria-label="Productions" title="● = loaded"></select>
+            <div class="prodButtons">
+              <button class="primary" id="prodLoad" title="Load the marked production. All streams stop.">Load</button>
+              <button id="prodSave" title="Store the current setup in the loaded production (●)">Save</button>
+              <button type="button" id="prodNew" title="New production in this list, with the current setup">New</button>
+              <button id="prodDelete" title="Delete the marked production">Delete</button>
+            </div>
+          </div>
+          <div class="gLine"><button id="prodImport" title="Copy a production file from anywhere into the list">Import …</button><button id="prodSaveAs" title="Write the current setup to a file somewhere else, for example on a USB stick">Save as …</button></div>
+        </div>
+        <div class="gBox">
+          <div class="gHead"><h3>SRT defaults</h3><span class="gNote" id="defMsg"></span></div>
+          <div class="gFields">
+            <label>Listener IP<input id="defHost" class="wIP" placeholder="address" autocomplete="off"></label>
+            <label>Port<input id="defPort" class="wNum" type="number" min="1" max="65535"></label>
+            <label>Latency ms<input id="defLatency" class="wNum" type="number" min="20" max="8000" step="10"></label>
+          </div>
+        </div>
       </div>
-    </div>
-    <div class="prodRow">
-      <label>Save the current setup as<input id="prodName" maxlength="60" placeholder="name of the production" autocomplete="off"></label>
-      <div class="prodButtons"><button class="primary" id="prodSave">Save</button></div>
-    </div>
-    <div class="prodMsg" id="prodMsg"></div>
-    <p class="hint">A production holds all four send tiles (input, codec, bitrate, sound, host, port, stream ID, passphrase), the receiver, the SRT defaults and the preview rate. Loading stops all streams; press Start when ready.<br>
-      Every change is also kept automatically and comes back at the next program start.</p>
-    <h3>SRT defaults for the send tiles</h3>
-    <div class="formGrid three">
-      <label>Default listener IP<input id="defHost" placeholder="address of the listener" autocomplete="off"></label>
-      <label>Default port<input id="defPort" type="number" min="1" max="65535"></label>
-      <label>Default latency (ms)<input id="defLatency" type="number" min="20" max="8000" step="10"></label>
-    </div>
-    <div class="prodMsg" id="defMsg"></div>
-    <p class="hint">Saved when you leave a field or press Enter. In a send tile's settings, "Use default" takes all three over.</p>
-    <h3>Preview</h3>
-    <div class="formGrid">
-      <label>Preview pictures per second<select id="previewRate" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select></label>
+      <div class="gCol">
+        <div class="gBox">
+          <div class="gHead"><h3>Data channel</h3><span class="gNote"></span><button type="button" id="dcShow" title="What comes and goes on the data channel at this moment">Show data</button><button type="button" class="icon" id="dcEdit" title="Data channel: link from SRT Bridge and connection">⚙</button></div>
+          <div class="tyLine" id="dcLine"><i></i><span>–</span></div>
+        </div>
+        <div class="gBox">
+          <div class="gHead"><h3>Tally</h3><label class="gActive"><input type="checkbox" id="tyActive">active</label><span class="gNote" id="tySaved"></span><button type="button" class="icon" id="tyEdit" title="Device flasher: transmitter and tally displays">⚙</button></div>
+          <div class="tyLine" id="tyLine"><i></i><span>–</span></div>
+        </div>
+        <div class="gBox">
+          <div class="gHead"><h3>Camera control</h3><label class="gActive"><input type="checkbox" id="camActive">active</label><span class="gNote" id="camSaved"></span><button type="button" class="icon" id="camEdit" title="Camera control (PTZ): addresses of the cameras">⚙</button></div>
+          <div class="tyLine" id="camLine"><i></i><span>–</span></div>
+        </div>
+        <div class="gBox">
+          <div class="gHead"><h3>Talkback</h3><label class="gActive"><input type="checkbox" id="talkActive">active</label><span class="gNote" id="talkSaved"></span><button type="button" class="icon" id="talkOpen" title="Talkback: sound devices, volume, mute">⚙</button></div>
+          <div class="gState"><div class="tbLine" id="talkLine"><i></i><span>–</span></div><b class="gMuted" id="talkMuted"></b></div>
+          <div class="gState"><div class="tbLine second" id="talkSecond"><span></span></div><b class="gMuted" id="talkQuiet"></b></div>
+        </div>
+        <div class="gBox">
+          <div class="gHead"><h3>Preview frames</h3><select id="previewRate" aria-label="Preview frames per second" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select><span class="dim">per second</span></div>
+        </div>
+      </div>
     </div>
     <p class="credits">SRT: libsrt by Haivision (MPL-2.0) &middot; OMT: Open Media Transport &middot; <a href="https://ndi.video/" target="_blank" rel="noopener">NDI&reg;</a> is a registered trademark of Vizrt NDI AB</p>
   </section>
@@ -89,6 +109,7 @@
     <h2 id="dlgTitle">Settings</h2>
     <div class="formGrid" id="sendFields">
       <label>Name<input name="name" maxlength="40"></label>
+      <label title="Whose tally this tile shows while the tally is active (General setup). Changing it does not interrupt the stream.">Tally of the control room<select name="tally_cam"></select></label>
       <div class="portRow">
         <label>Input<select name="source" id="srcSelect"></select></label>
         <button type="button" class="ghost" id="chartPick" title="Text and format of the test chart">Test chart …</button>
@@ -150,10 +171,92 @@
   <div class="chartList" id="chartList"></div>
   <p class="hint chartHint">A send tile with the input «Test chart» shows colour bars, a grey ramp, a moving colour strip, its own text, the clock and the date. Sound on channels 1+2: the announcement (English voice, empty field: title and subtitle), 1 s pause, then 1 kHz at −18 dBFS (both 3 s, left 2 s, right 2 s, pause 1 s). Channels 3–16 (with the announcement on): «This is track 3» … «This is track 16», 1 s pause, repeated. Changes count only after <b>Save</b>; a running tile then takes them over (about 1 s interruption, a new announcement needs about 4 s more before). Typing in Send 1 also fills the same field of Send 2–4 while it still has the same text; «Copy to Send 2–4» copies all fields. «Saved texts» keeps the texts and announcements of all four tiles under a name; Load puts them into the fields.</p>
 </dialog>
+<dialog id="talkDlg"><section class="card" id="talkCard" data-role="studio"></section></dialog>
+<dialog id="newDlg" class="float">
+  <form id="newForm" autocomplete="off">
+    <div class="floatHead"><h2>New production</h2><span class="gNote" id="newNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+    <label>Name<input id="newName" maxlength="60" autocomplete="off"></label>
+    <p class="hint">It starts with the current setup and is in the list at once. Running streams go on.</p>
+    <div class="tyButtons"><button type="submit" class="primary">Create</button></div>
+  </form>
+</dialog>
+<dialog id="tyDlg" class="float">
+  <form id="tyForm" autocomplete="off">
+    <div class="floatHead"><h2>Device flasher: transmitter and tally displays</h2><span class="gNote" id="tyNote"></span><button type="button" class="ghost" id="tyHelp">Help</button><button type="button" class="icon floatClose" title="Close">✕</button></div>
+    <div class="usbHead"><h3>Lamps by USB transmitter</h3><div class="tyLine" id="usbLine"><i></i><span>–</span></div></div>
+    <div class="usbList" id="usbList"><p class="hint" id="usbNone">Nothing plugged in. Plug a device into a USB port of this PC.</p></div>
+    <p class="hint">Plug in the transmitter first, then one lamp after the other, and click what it shall be. That takes about 10 seconds and replaces the program on the device. Unit 1–4 shows Camera 1–4. Which devices to buy: see <b>Help</b>.</p>
+    <div class="usbTest" id="usbTest"><span>Light a lamp for 3 seconds:</span></div>
+    <details class="usbOther" id="tyOther"><summary>Other way: a CameraTally system in the network (LAN)</summary>
+    <p class="hint">Only for those who already have a <b>CameraTally TX</b>, the stand-alone tally transmitter with its own lamps, in the same network as this PC. This program then sends it the tally over the LAN and it switches its lamps. With the USB transmitter above you do not need it: leave the address empty.</p>
+    <div class="gFields">
+      <label>IP address of the CameraTally TX<input id="tyAddr" class="wAddr" spellcheck="false" placeholder="192.168.1.50"></label>
+      <label>User<input id="tyUser" class="wIP" spellcheck="false" autocomplete="off"></label>
+      <label>Password<input id="tyPass" class="wAddr" type="password" autocomplete="new-password"></label>
+    </div>
+    <div class="tyLamps" id="tyLamps"></div>
+    <p class="hint">Below each camera: the number of the CameraTally lamp that is on it. When the control room is gone for more than 3 seconds, or the tally is switched off, the lamps go out.</p>
+    <div class="tyButtons"><button type="submit" class="primary">Save</button></div>
+    </details>
+  </form>
+</dialog>
+<dialog id="tyHelpDlg" class="float">
+  <div class="floatHead"><h2>Help: transmitter and tally displays</h2><span class="gNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+  <div class="tyHelp">
+    <p>One transmitter on this PC and lamps for up to four cameras. Both are bought as they are and get their program here.</p>
+    <h3>Transmitter (TX), needed once</h3>
+    <p><b>Waveshare ESP32-S3-POE-ETH-8DI-8DO</b><br><a href="https://www.waveshare.com/esp32-s3-poe-eth-8di-8do.htm" target="_blank" rel="noopener">waveshare.com/esp32-s3-poe-eth-8di-8do</a><br>Stays on a USB port of this PC, which also powers it. Neither network cable nor WiFi login is needed. Its outputs switch to ground: 1–4 with PROGRAM of camera 1–4, 5–8 with PREVIEW, for example for lamps by cable.</p>
+    <h3>Lamp (RX), one or more for each camera</h3>
+    <p><b>Waveshare ESP32-S3-Touch-LCD-3.49, version 2</b><br><a href="https://www.waveshare.com/esp32-s3-touch-lcd-3.49.htm" target="_blank" rel="noopener">waveshare.com/esp32-s3-touch-lcd-3.49</a><br>Large display with a holder for a battery; USB power works too. Version 1 looks the same but does not work. Hold the PWR button for 2 seconds to switch it off.<br><b>Turning the picture:</b> press the button with the gear symbol (BOOT). Each press turns it by 180 degrees, for a lamp mounted upside down. It stays that way.</p>
+    <p class="next"><b>Waveshare ESP32-S3-Matrix</b><br><a href="https://www.waveshare.com/esp32-s3-matrix.htm" target="_blank" rel="noopener">waveshare.com/esp32-s3-matrix</a><br>Small and light, 8×8 LEDs, 25×25 mm, for example on top of a camera. USB power only (power bank or the USB port of the camera). It is recognised by itself, set it up like the other one.<br><b>Turning the picture:</b> press the button next to the black chip (BOOT). Each press turns it by 90 degrees. It stays that way.</p>
+    <h3>Setting up</h3>
+    <p>1. Plug in the transmitter and click <b>Transmitter</b>.<br>2. Plug in a lamp and click its <b>Unit</b>: unit 1 shows Camera 1. Unplug it, take the next one. Two lamps for the same camera: give both the same unit.<br>3. <b>Light a lamp</b> shows whether it is heard. Done, nothing else to set.<br>If a new device cannot be written: unplug it, hold its <b>BOOT</b> button (the one that turns the picture) while plugging it in, then click again. This is needed only once.</p>
+    <h3>What the large lamp shows</h3>
+    <dl><dt>PROGRAM</dt><dd>all red: on air</dd><dt>PREVIEW</dt><dd>green frame: comes next</dd><dt>black</dt><dd>small grey number: not in use</dd><dt>NO TALLY</dt><dd>nothing comes from the control room, or tally is switched off</dd><dt>NO SENDER</dt><dd>the transmitter runs, but this program does not</dd><dt>NO SIGNAL</dt><dd>the transmitter is not heard: too far away or without power</dd></dl>
+    <h3>What the small Matrix shows</h3>
+    <dl><dt>PROGRAM</dt><dd>all red, the number dark in it</dd><dt>PREVIEW</dt><dd>green frame with the number</dd><dt>black</dt><dd>only the number, very dim. Lower left corner blue: Bluetooth arrives. Lower right corner green: WiFi arrives. A dark corner: nothing heard that way</dd><dt>–</dt><dd>dash: NO TALLY</dd><dt>×</dt><dd>cross: NO SENDER</dd><dt>× blinking</dt><dd>NO SIGNAL</dd><dt>?</dt><dd>not set up</dd></dl>
+    <h3>Radio</h3>
+    <p>Bluetooth Long Range, and at the same time WiFi as a reserve. The lamp takes what arrives. The large one shows both at the bottom: <b>BLE</b> on blue = heard, red and struck out = not heard; the bars are WiFi. Both carry the unique ID of your transmitter, so a second system nearby does not disturb. There is no network to join and no password. After an update of this program, set up the transmitter and all lamps again when the list says <b>older firmware</b>.</p>
+  </div>
+</dialog>
+<dialog id="dcDlg" class="float">
+  <form id="dcForm" autocomplete="off">
+    <div class="floatHead"><h2>Data channel</h2><span class="gNote" id="dcNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+    <div class="tyLine" id="dcState"><i></i><span>–</span></div>
+    <label>Link from SRT Bridge (Setup, Data channel)<input id="dcLink" type="password" autocomplete="off"></label>
+    <p class="hint">The same link as in FastVideo Receiver, General setup, Control room. It holds the access key, so it is never shown again. Tally, Camera control and Talkback use it; no port has to be opened here.</p>
+    <dl class="dcFacts"><dt>SRT Bridge</dt><dd id="dcBridge"></dd><dt>Tally</dt><dd id="dcTally"></dd><dt>Talkback</dt><dd id="dcTalk"></dd><dt>Cameras</dt><dd id="dcCam"></dd></dl>
+    <div class="tyButtons"><button type="submit" class="primary">Save</button><button type="button" class="ghost last" id="dcRemove">Remove</button></div>
+  </form>
+</dialog>
+<dialog id="camDlg" class="float">
+  <form id="camForm" autocomplete="off">
+    <div class="floatHead"><h2>Camera control (PTZ)</h2><span class="gNote" id="camNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+    <div class="tyLine" id="camState"><i></i><span>–</span></div>
+    <div class="camAddrs" id="camAddrs"></div>
+    <div class="tyButtons"><button type="submit" class="primary">Save</button></div>
+    <p class="hint">The control room can then drive these cameras with VISCA over IP and open their web pages, nothing else. When the control room is gone for one second, this program stops them. An empty field: camera not used.</p>
+    <h3>Way to the cameras</h3>
+    <div class="tyLine" id="camWay"><i></i><span>–</span></div>
+    <div class="gFields camRow"><label>Network adapter<select id="camAdapter"></select></label><label>Extra address for this PC<input id="camOwn" class="wIP" spellcheck="false" maxlength="15"></label><button type="button" id="camAdd">Add</button><button type="button" class="ghost" id="camDrop" title="Takes all addresses away that this program has added">Remove</button></div>
+    <p class="ddLine" id="camAdded"></p>
+    <p class="hint">Only needed when the line above says that this PC is not in the network of a camera, for example with cameras on a USB network adapter. Take a free address there; Windows asks for permission. The addresses the PC has stay.</p>
+  </form>
+</dialog>
+<dialog id="ddDlg" class="float">
+  <div class="floatHead"><h2>Data channel: live data</h2><span class="gNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+  <table class="ddTable"><thead><tr><th>What</th><th>State</th><th>per s</th><th>kbit/s</th><th>Total</th><th>Last</th></tr></thead><tbody id="ddRows"></tbody></table>
+  <p class="ddLine" id="ddTally"></p><p class="ddLine" id="ddTalk"></p><p class="ddLine" id="ddCam"></p>
+  <h3>Messages, the newest first</h3>
+  <div class="ddLog" id="ddLog"></div>
+</dialog>
 <dialog id="helpDlg">
   <div class="helpHead"><h2>Help <span class="dim small">fastvideo SRT sender</span></h2><button type="button" class="ghost" id="helpClose">Close</button></div>
   <div class="helpBody" id="helpBody">Loading…</div>
 </dialog>
 <script src="app.js"></script>
+<script src="tally.js"></script>
+<script src="talk.js"></script>
+<script src="cameras.js"></script>
 </body>
 </html>

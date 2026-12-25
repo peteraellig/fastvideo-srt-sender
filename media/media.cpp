@@ -86,6 +86,7 @@ public:
     virtual OMTMediaFrame* read(int timeout)=0;
     virtual InputTraffic traffic()=0;
     virtual std::string name()const{return {};}
+    virtual void tally(int){} // 0 off, 1 preview, 2 program: for a source with a light of its own (NDI)
 };
 #include "sdi_input.h"
 #include "omt_input.h"
@@ -102,6 +103,7 @@ static std::atomic<bool> running{true};
 // "key <ch>" on stdin (send mode): the receiving side asked for a key picture (keyreq.go); the tile of that channel
 // encodes its next picture as a key picture.
 static std::atomic<bool> keyRequest[65];
+static std::atomic<int> tallyWanted{-1}; // "tally <0..2>" on stdin (nditally.go), -1 = none came yet
 static void put32(uint8_t* p,uint32_t v){p[0]=uint8_t(v>>24);p[1]=uint8_t(v>>16);p[2]=uint8_t(v>>8);p[3]=uint8_t(v);}
 static void emit(int kind,int channel,const void* data,size_t size){
     uint8_t head[12]={'F','V','S','1',uint8_t(kind),uint8_t(channel),0,0};put32(head+8,uint32_t(size));
@@ -539,6 +541,7 @@ static void readCommands(){
         if(!line.empty()&&line.back()=='\r')line.pop_back();
         if(line=="quit")break;
         if(line.rfind("key ",0)==0){int ch=std::atoi(line.c_str()+4);if(ch>=0&&ch<65)keyRequest[ch]=true;}
+        else if(line.rfind("tally ",0)==0)tallyWanted=std::clamp(std::atoi(line.c_str()+6),0,2);
         else if(line.rfind("add ",0)==0||line.rfind("remove ",0)==0){std::lock_guard l(commandMu);commands.push_back(line);}
     }
     running=false;
@@ -593,9 +596,11 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
     auto lastVideo=std::chrono::steady_clock::now()-std::chrono::seconds(10);auto lastStatus=std::chrono::steady_clock::now();
     int w=0,h=0,n=0,d=1;bool inter=false;uint64_t videoFrames=0,lastFrames=0;
     float peak[32]={};int soundChannels=0; // highest level of each input channel since the last status
+    int tallyShown=-1;
     while(running){
         if(fault::due("freeze"))Sleep(INFINITE);
         set.step();
+        if(const int t=tallyWanted;t!=tallyShown){tallyShown=t;input->tally(t);}
         OMTMediaFrame* f=input->read(100);
         if(f){
             auto p=std::make_shared<InputPacket>();p->frame=*f;

@@ -83,6 +83,7 @@ func runWindow(url string, e *Engine) {
 	defer w.Destroy()
 
 	hwnd := uintptr(w.Window())
+	mainWindow.Store(hwnd)
 
 	// The library centres on the whole screen; this puts it in the middle of the free part.
 	const swpNoSize, swpNoZOrder = 0x0001, 0x0004

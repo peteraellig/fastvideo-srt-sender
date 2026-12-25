@@ -34,6 +34,7 @@ type TileConfig struct {
 	Passphrase string    `json:"passphrase"` // empty or 10..79 characters
 	KeyLen     int       `json:"keylen"`     // AES key length with a passphrase: 16, 24 or 32 bytes; 0 (older files) = 16
 	LatencyMs  int       `json:"latency"`
+	TallyCam   int       `json:"tally_cam"` // camera of the control room whose tally the tile shows: 0 = the number of the tile, 1..4, -1 = none
 }
 
 // ReceiverConfig is the receiving tile (caller as well). The media side follows in the next stage.
@@ -179,6 +180,9 @@ func (t *TileConfig) validate() error {
 	}
 	if !validPreset(t.Preset) {
 		return errors.New("the NVENC preset must be p1..p7")
+	}
+	if t.TallyCam < -1 || t.TallyCam > tallyCameras {
+		return errors.New("tally: camera 1 to 4, or none")
 	}
 	if !validResolutions[t.Resolution] {
 		return errors.New("unknown resolution")

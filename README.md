@@ -1,11 +1,25 @@
-# fastvideo SRT sender 0.2.14 (up to 4K)  
+# fastvideo SRT Sender 1.0.11 (up to 4K) — Tally, talkback and PTZ control via VISCA over IP
+
+Windows SRT encoder for up to four SDI, NDI or OMT feeds and one return stream. The Bridge data channel carries tally, two-way talkback and PTZ commands via VISCA over IP to the venue.
+
+[Download version 1.0.11 for Windows](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.11)
+
+## Data channel setup
+
+Enable **Data channel** in Bridge and use the same data channel link in Sender and Receiver. On the Bridge router, forward TCP for the data channel on the same port number as UDP for SRT. Update the Bridge firewall rule. Sender and Receiver need no inbound port forwarding.
+
+- Enter camera addresses in General setup. If control messages stop for one second, Sender stops ongoing VISCA camera moves.
+- Send tally to NDI cameras or configure CameraTally transmitters and lamps via USB. Use USB audio devices for two-way talkback.
+- NDI and OMT inputs now reconnect automatically if a source disappears without disconnecting.
+
+## The fastvideo SRT package
 
 Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for an overview of the package.
 
 The fastvideo SRT package includes three Windows applications. The bridge routes streams between the two endpoints. Each application has its own download.
 
-- [fastvideo SRT Sender](https://github.com/peteraellig/fastvideo-srt-sender) sends up to four SDI feeds from the venue and receives one return feed.
-- [fastvideo SRT bridge](https://github.com/peteraellig/srt-bridge/releases/latest) connects senders and receivers and lets you route inputs to outputs in the matrix.
+- [fastvideo SRT Sender](https://github.com/peteraellig/fastvideo-srt-sender) sends up to four SDI, NDI or OMT feeds from the venue and receives one return feed.
+- [fastvideo SRT bridge](https://github.com/peteraellig/srt-bridge/releases/latest) connects senders and receivers and routes video and carries tally, talkback and PTZ commands.
 - [fastvideo SRT Receiver](https://github.com/peteraellig/fastvideo-srt-receiver) decodes up to four incoming streams and can send one return feed to the venue.
 
 Windows SRT streaming encoder for up to four SDI, OMT or NDI send streams and one SDI, OMT or NDI receive (return)
@@ -33,7 +47,7 @@ Two UHD channels were tested at up to 60p through the full **Sender → Bridge �
 
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 0.2.14](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v0.2.14). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 1.0.11](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.11). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
 3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT or NDI input, or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
 4. To receive a return stream, configure the listener connection on the receive tile and select SDI, OMT or NDI as the output.
@@ -64,7 +78,7 @@ The executables are written to `bin`. To build the Windows installer, install In
 
 ## Licences and FFmpeg source code
 
-The Windows FFmpeg build bundled with version 0.2.14 is compiled without Fraunhofer FDK AAC.
+The Windows FFmpeg build bundled with version 1.0.11 is compiled without Fraunhofer FDK AAC.
 
 The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. The bundled [libsrt and mbedTLS licence notices](third_party/srt/) accompany the SRT runtime. OMT and other bundled components have their own [licence notices](licenses/).
 

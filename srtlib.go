@@ -407,6 +407,17 @@ func (c *srtConn) Stats() (srtStats, bool) {
 
 // ---- caller ----
 
+// dialError says once what went wrong; libsrt names it twice, as last error and as reason of the rejection.
+func dialError(peer, last, reason string) error {
+	if reason == "Connection timeout" || strings.HasSuffix(last, "timed out") {
+		return fmt.Errorf("no answer from %s", peer)
+	}
+	if reason == "" {
+		reason = strings.TrimPrefix(last, "Connection setup failure: ")
+	}
+	return fmt.Errorf("%s: %s", peer, reason)
+}
+
 // srtDial calls the listener at host:port. Closing quit while it waits (up to 3 s) ends the attempt.
 func srtDial(host string, port int, o srtOptions, quit <-chan struct{}) (*srtConn, error) {
 	ip, err := resolve(host)
@@ -435,11 +446,13 @@ func srtDial(host string, port int, o srtOptions, quit <-chan struct{}) (*srtCon
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if r, _, _ := srtConnect.Call(uintptr(sock), uintptr(unsafe.Pointer(&sa[0])), uintptr(len(sa))); int32(r) < 0 {
-		err := srtError("connect " + c.peer)
+		last, _, _ := srtLastError.Call()
+		reason := ""
 		if why, _, _ := srtRejectWhy.Call(uintptr(sock)); why > 1 { // 0 unknown, 1 system error
 			txt, _, _ := srtRejectStr.Call(why)
-			err = fmt.Errorf("%v (%s)", err, cString(txt))
+			reason = cString(txt)
 		}
+		err := dialError(c.peer, cString(last), reason)
 		c.Close()
 		return nil, err
 	}

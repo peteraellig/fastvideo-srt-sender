@@ -6,6 +6,8 @@
 //   Converter does. Without allowing fields the SDK would deinterlace.
 // - Sources with alpha come as BGRA; they are turned into UYVY on the CPU (expensive at 4K, logged once).
 // - NDI sound has 1.0 at +4 dBu, 20 dB below full scale: divided by 10 so the levels match OMT and SDI.
+// - A connection that falls silent without being closed (camera on WiFi, cable pulled, power cut) looks open for good, and
+//   the runtime waits on it for ever. After 3 s without anything the receiver is made anew, then every 10 s.
 // - Time: the sender's NDI timecode (100 ns) is the clock shared by its pictures and sound.
 #pragma once
 
@@ -17,6 +19,29 @@ class NdiInput:public MediaInput {
     std::vector<float> sound;
     SwsContext* bgra=nullptr;
     OMTMediaFrame frame{};
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point heard=Clock::now(),made=heard;bool got=false,silent=false;int light=-1;
+    std::thread closing; // ends the old receiver, so that the new one does not wait for it
+    void connect(){
+        ndi::RecvSettings settings{{address.c_str(),nullptr},ndi::colorFormatUyvyBgra,ndi::bandwidthHighest,true,"FastVideo"};
+#ifdef FVS_TEST_NDI_URL
+        // Test build only: FVS_NDI_URL=host:port instead of the search, to go through a proxy that falls silent.
+        settings.source.url=std::getenv("FVS_NDI_URL");
+#endif
+        handle=ndi::runtime().recvCreate(&settings);made=Clock::now();
+        if(!handle)throw std::runtime_error("the NDI receiver could not start");}
+    void alive(){heard=Clock::now();got=true;if(silent){silent=false;std::cerr<<"NDI_INPUT is back\n";}}
+    void reviveIfSilent(){
+        const auto now=Clock::now();
+#ifdef FVS_TEST_NDI_URL
+        if(std::getenv("FVS_NDI_OLD"))return;
+#endif
+        if(!got||now-heard<std::chrono::seconds(3)||(silent&&now-made<std::chrono::seconds(10)))return;
+        if(!silent){silent=true;std::cerr<<"NDI_INPUT nothing for 3 s: connecting anew until it is back\n";}
+        if(closing.joinable())closing.join();
+        closing=std::thread([old=handle]{ndi::runtime().recvDestroy(old);});handle=nullptr;
+        connect();if(light>0)setLight();}
+    void setLight(){const ndi::TallyState t{light==2,light==1};ndi::runtime().recvTally(handle,&t);}
     bool announced=false,warnedVideo=false,warnedAudio=false,warnedAlpha=false;
     void release(){if(holding){ndi::runtime().freeVideo(handle,&held);holding=false;}}
     static int64_t clock(int64_t timecode){
@@ -32,16 +57,18 @@ public:
     explicit NdiInput(std::string source):address(std::move(source)){
         if(address.empty())throw std::runtime_error("NDI input needs a source name");
         ndi::Runtime& rt=ndi::runtime();
-        ndi::RecvSettings settings{{address.c_str(),nullptr},ndi::colorFormatUyvyBgra,ndi::bandwidthHighest,true,"FastVideo"};
-        handle=rt.recvCreate(&settings);
-        if(!handle)throw std::runtime_error("the NDI receiver could not start");
+        connect();
         std::cerr<<"NDI_INPUT address="<<address<<" runtime="<<rt.version()<<"\n";
     }
-    ~NdiInput(){release();if(handle)ndi::runtime().recvDestroy(handle);if(bgra)sws_freeContext(bgra);}
+    ~NdiInput(){release();if(closing.joinable())closing.join();if(handle)ndi::runtime().recvDestroy(handle);if(bgra)sws_freeContext(bgra);}
     std::string name()const override{return "NDI "+address;}
     InputTraffic traffic()override{return {};}
+    // Tally light of the camera: 0 off, 1 preview, 2 program. BirdDog X1 Ultra: only taken from a receiver that also
+    // gets the picture, as this one does; "Onboard Tally" must be on in the camera.
+    void tally(int v){light=v;setLight();std::cerr<<"NDI_TALLY "<<(v==2?"program":v==1?"preview":"off")<<"\n";}
     OMTMediaFrame* read(int ms)override{
         release();
+        reviveIfSilent();
         ndi::Runtime& rt=ndi::runtime();
         const auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(ms);
         for(;;){
@@ -49,6 +76,7 @@ public:
             if(left<=0)return nullptr;
             ndi::VideoFrame v{};ndi::AudioFrame a{};
             const int type=rt.recvCapture(handle,&v,&a,nullptr,uint32_t(left));
+            if(type==1||type==2)alive();
             if(type==1){
                 const bool uyvy=v.fourcc==ndi::fourccUyvy,alpha=v.fourcc==ndi::fourccBgra||v.fourcc==ndi::fourccBgrx;
                 if(!v.data||v.width<16||v.height<8||v.rateN<=0||v.rateD<=0||!(uyvy||alpha)||v.stride<v.width*(uyvy?2:4)){

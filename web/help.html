@@ -62,6 +62,7 @@
       <dl>
         <dt>Label</dt><dd>■ Off · ◌ Starting · ◌ Calling… (no answer yet) · ● Sending · ● Connected · no input (connected, but no SDI signal) · ! Error. The reason of an error stands at the bottom of the tile.</dd>
         <dt>⚙</dt><dd>opens the settings of the tile.</dd>
+        <dt>Tally</dt><dd>beside the name, only while the tally is active (General setup): the camera of the control room and <b>● PROGRAM</b> (red, thick frame round the picture), <b>◐ PREVIEW</b> (green, thinner frame) or OFF. NO TALLY: nothing comes from the control room.</dd>
         <dt>Preview</dt><dd>the picture at the input, not the encoded stream.</dd>
         <dt>Mbit/s · RTT</dt><dd>what goes over the network now, with SRT headers and repeated packets · time to the other side and back. The line below shows the last 60 seconds.</dd>
         <dt>ms of 20</dt><dd>time this PC needs per picture, against the time one picture lasts (20 ms at 50 pictures, 40 ms at 25). Marked ▲ when it gets close.</dd>
@@ -84,6 +85,7 @@
     <div>
       <dl>
         <dt>Input</dt><dd>the <b>test chart</b>, an <b>OMT</b> or <b>NDI source</b> on the network, or an <b>SDI port</b> of the card. The test chart (colour bars, grey ramp, moving colour strip, the tile's own text, clock and date; on channels 1+2 a spoken announcement in English, 1 s pause, then 1 kHz at &minus;18 dBFS: both 3 s, left 2 s, right 2 s, pause 1 s; channels 3&ndash;16 say &laquo;This is track 3&raquo; &hellip; &laquo;This is track 16&raquo; with 1 s pause) identifies the line before a production. Its text and announcement per tile (an empty announcement speaks the title and the second line), the announcement switch and the format for all tiles (1080i/p 50, 59.94, 60) are set in the window <b>Test chart …</b> (beside Input, or in General setup). What you type in Send 1 also goes into the same field of Send 2&ndash;4, as long as that field still had the same text; <b>Copy to Send 2&ndash;4</b> puts all fields of Send 1 into the others.</dd>
+        <dt>Tally of the control room</dt><dd>which camera of the control room this tile shows. Standard: Send 1 = Camera 1 and so on. The same camera can be chosen in several tiles. It is only for showing: the lamps are set in General setup, Tally ⚙. It is part of the production.</dd>
         <dt>Codec · Encoder</dt><dd>H.264 or H.265 · Auto takes NVIDIA, then Intel, then software. Only encoders that passed the check at program start can be used.</dd>
         <dt>NVENC preset</dt><dd>NVIDIA only. p1 is the fastest, p7 gives the best picture and takes longest; p4 is the standard. Quick Sync always runs at its fastest setting.</dd>
         <dt>Resolution</dt><dd>As input sends the size that comes in; 1080, 720, 540 or 360 scale down.</dd>
@@ -115,16 +117,38 @@
 
 <section id="h-general">
   <h3>General setup</h3>
-  <img src="help/general.png" alt="General setup with productions and preview rate">
+  <img src="help/general.png" alt="General setup with productions, SRT defaults, data channel, tally, talkback and preview frames">
   <dl>
-    <dt>Productions</dt><dd>A production holds all four send tiles, the receiver, the SRT defaults and the preview rate. <b>Save</b> stores the current setup under a name, <b>Load</b> (or a double click) takes it over, <b>Delete</b> removes it.</dd>
-    <dt>Loading</dt><dd>stops all streams. Press Start when you are ready.</dd>
-    <dt>saved · changed</dt><dd>says whether the setup still is what is stored in the production. Every change is also kept without Save and comes back at the next program start.</dd>
-    <dt>Open folder</dt><dd>each production is one file; copy it to another PC into the same folder. <b>The files contain the passphrases in plain text.</b></dd>
-    <dt>SRT defaults</dt><dd><b>Default listener IP</b>, <b>Default port</b> and <b>Default latency</b> (standard 120 ms) for the send tiles, taken over there with <b>Use default</b>. Saved when you leave the field or press Enter, and part of each production; a production stored without them keeps the present ones.</dd>
-    <dt>Preview pictures per second</dt><dd>off to 25, standard 25. Changes at once without interrupting streams. Fewer pictures mainly save processor time of the window; sending has priority in any case.</dd>
+    <dt>Productions</dt><dd>A production holds all four send tiles (input, codec, bitrate, sound, host, port, stream ID, passphrase), the receiver, the SRT defaults, the test chart format and the preview rate. The list shows all productions of this PC; <b>●</b> is the loaded one. Beside the title you see its name and whether the setup is <b>saved</b> or <b>changed</b> since.</dd>
+    <dt>Load</dt><dd>takes over the marked production (also with a double click). All streams stop; press Start when you are ready.</dd>
+    <dt>Save</dt><dd>stores the present setup in the loaded production (●), without asking. Every change is also kept without Save and comes back at the next program start.</dd>
+    <dt>Delete</dt><dd>removes the marked production: the first click asks «Sure?», the second one deletes.</dd>
+    <dt>Import …</dt><dd>copies a production file from anywhere, for example a USB stick, into the list. It is not loaded yet.</dd>
+    <dt>New</dt><dd>makes a new production in the list: enter a name, it starts with the present setup and is the loaded one (●). Running streams go on.</dd>
+    <dt>Save as …</dt><dd>writes the present setup to a file somewhere else, for example on a USB stick for another PC. The list stays as it is. <b>The files contain the passphrases in plain text.</b></dd>
+    <dt>SRT defaults</dt><dd><b>Listener IP</b>, <b>Port</b> and <b>Latency</b> (standard 120 ms) for the send tiles, taken over there with <b>Use default</b>. Saved when you leave the field or press Enter, and part of each production.</dd>
+    <dt>Data channel</dt><dd>the connection to the control room through SRT Bridge, for tally, camera control and talkback. <b>⚙</b> takes the link from SRT Bridge (Setup, Data channel), the same one as in FastVideo Receiver. It holds the access key and is never shown again. The program connects as soon as Tally or Talkback is active; no port has to be opened.</dd>
+    <dt>Show data</dt><dd>shows live what comes and goes: tally messages in plain words with their time, packets and kbit/s of the sound in both directions, and the connection check that runs twice a second. Tally is only sent when something changes, so «no change» is normal there. If the connection check runs but no sound comes, look for mute or the sound device on the other side.</dd>
+    <dt>Tally</dt><dd>with <b>active</b> the send tiles show what the control room has on air. <b>⚙</b> opens the device flasher for the transmitter and the tally displays (lamps). Switched off, it disappears from the tiles and the lamps go out. A tile with an <b>NDI camera</b> as its input also hands the tally on to the camera, so its own light shows PROGRAM and PREVIEW; the light has to be switched on in the camera (BirdDog: Onboard Tally ON). If another program receives the same camera directly and sends it a tally, the camera gets both.</dd>
+    <dt>Camera control</dt><dd>lets the control room drive up to four PTZ cameras of this studio with VISCA over IP and open their web pages. <b>⚙</b>: enter the addresses of the cameras; below each one stands whether it answers. When a camera hangs on a network adapter of its own, for example by USB, this PC first needs an address in that network; the window says so and adds one (Windows asks for permission). When the control room is gone for one second, this program stops a camera that is being driven; presets are finished. The picture of the camera (NDI) and other devices of the studio do not pass.</dd>
+    <dt>Camera lamps by USB</dt><dd>a transmitter on a USB port of this PC reaches the lamps of up to four cameras by Bluetooth Long Range, with WiFi as a reserve at the same time; no network to join and no password. The two devices to buy are described under <b>Help</b> in the window. <b>Setting up, once:</b> plug in the transmitter, click <b>Transmitter</b>; then plug in each lamp and click <b>Unit 1–4</b>; several lamps may have the same unit. It shows the camera with the same number: <b>PROGRAM</b> red, <b>PREVIEW</b> with a green frame, black when it is not on. <b>NO TALLY</b>: nothing comes from the control room. <b>NO SENDER</b>: this program does not run. <b>NO SIGNAL</b>: too far from the transmitter. Holding the PWR button for 2 seconds switches the large lamp off. If the picture is upside down, press the button with the gear symbol on the large lamp, or the button next to the black chip on the Matrix. The outputs 1–4 of the transmitter switch to ground with PROGRAM of unit 1–4, the outputs 5–8 with PREVIEW. A new transmitter takes the place of the old one, the lamps need not be set up again.</dd>
+    <dt>CameraTally system in the network</dt><dd>only for those who already have a CameraTally TX, the stand-alone tally transmitter with its own lamps, instead of the USB transmitter: its IP address and login and the lamp of each camera. With the first tally CameraTally changes to its Companion/API mode.</dd>
+    <dt>Talkback</dt><dd><b>active</b> switches the whole talkback; switched off, nothing is sent or played and the sound devices are free. <b>⚙</b> opens its window, see below.</dd>
+    <dt>This PC</dt><dd>the link, the lamps and the sound devices belong to this PC and are not part of a production.</dd>
+    <dt>Preview frames</dt><dd>off to 25 per second, standard 25. Changes at once without interrupting streams. Fewer pictures mainly save processor time of the window; sending has priority in any case.</dd>
     <dt>Encoder check</dt><dd>at the bottom of the page: which encoders of this PC open and keep CBR, and why one is locked.</dd>
   </dl>
+  <h3>Talkback</h3>
+  <p>Talking with the control room over the data channel of SRT Bridge, two channels there and two back. No port has to be opened. It uses the link in General setup, Data channel.</p>
+  <p>Switch it on with <b>active</b> in General setup, box Talkback, and open the window with <b>⚙</b>. The window can be moved by its title; closing it changes nothing, the talkback goes on. The box shows the state, and <b>MUTED</b> or <b>listening OFF</b> in red.</p>
+  <ul>
+    <li><b>Choose the sound devices</b>, that is all: an audio interface for example. Its output feeds a wireless headphone system or the 4-wire input of an intercom, its input takes the 4-wire output. Without a way back leave the input on «no microphone». They are kept, also when the plug is pulled and put in again.</li>
+    <li>The microphone is open until you press <b>mute</b>. While it is muted, nothing is sent.</li>
+    <li><b>Channels</b>: a headset has one microphone and gives it on both sides. With an audio interface, input 1 is left and input 2 is right; «input 1 on both sides» is for one microphone on an interface.</li>
+    <li><b>Bitrate</b> 32 to 128 kbit/s, for speech 64 is plenty. The delay is about 0.15 s plus the way through the internet. On a bad line the sound can stutter; what comes too late is dropped, so the delay does not grow.</li>
+    <li><b>Listening on / off</b> silences the output without changing the volume.</li>
+    <li><b>Test tone</b> plays left, then right, to find the right device. Loudspeakers next to an open microphone bring the voice back to the other side as an echo: use headphones.</li>
+  </ul>
 </section>
 
 <section id="h-tips">

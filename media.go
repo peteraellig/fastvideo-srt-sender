@@ -206,6 +206,8 @@ type mediaProcess struct {
 	err           string
 	quit          chan struct{}
 	done          chan struct{}
+	tallyMu       sync.Mutex
+	tally         int // light of the camera, for an NDI source (nditally.go)
 	inMu          sync.Mutex
 	in            io.WriteCloser // stdin of the running process (receive mode pipes TS into it)
 	starts        atomic.Uint64  // process starts; a receiving tile asks for a key picture after each (keyreq.go)
@@ -391,6 +393,7 @@ func (m *mediaProcess) runOnce(quiet bool) error {
 	}
 	attachJob(cmd)
 	m.setStdin(stdin)
+	m.tallyAgain()
 	started()
 	m.starts.Add(1)
 	defer m.setStdin(nil)

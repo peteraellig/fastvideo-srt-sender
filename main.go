@@ -53,8 +53,17 @@ func main() {
 	setPreviewRate(cfg.PreviewFPS)
 	engine := newEngine(cfg, *cfgPath)
 	engine.start()
+	tally := newStudioTally(filepath.Join(filepath.Dir(*cfgPath), "tally.json"))
+	tally.onTally = engine.tallyChanged
+	go engine.cameraLights(tally.present4)
+	tally.start()
+	talk := newTalkRoom(filepath.Join(filepath.Dir(*cfgPath), "talkback.json"), tally.config().Link, tally.events)
+	cams := newStudioCameras(filepath.Join(filepath.Dir(*cfgPath), "cameras.json"), tally.config().Link, tally.events)
+	tally.onLink = func(link string) { talk.setLink(link); cams.setLink(link) }
+	talk.start()
+	cams.start()
 	go func() {
-		if err := http.Serve(ln, newWebServer(engine)); err != nil {
+		if err := http.Serve(ln, newWebServer(engine, tally, talk, cams)); err != nil {
 			log.Printf("web server stopped: %v", err)
 		}
 	}()
@@ -64,6 +73,9 @@ func main() {
 		select {}
 	}
 	runWindow(url, engine)
+	cams.stop() // first: it stops driven cameras
+	talk.stop()
+	tally.stop()
 	engine.stopAll()
 	time.Sleep(200 * time.Millisecond) // let the goodbye packets leave
 	srtCleanup()                       // libsrt's threads must not run into the process exit (exit code 127)

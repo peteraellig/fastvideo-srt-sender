@@ -3,7 +3,9 @@
 // SDI input produces, so the frame is handed on unchanged. The send loop copies it at once, before the
 // next omt_receive call makes the data invalid.
 // While the source is missing, read() returns nothing; the status line then shows "no signal" and the
-// library connects by itself as soon as the source appears again.
+// library connects by itself as soon as the source appears again. Only a connection that falls silent without being
+// closed (WiFi, cable pulled, power cut) it takes for open for good: after 3 s without anything the receiver is made
+// anew, then every 10 s, as in ndi_input.h.
 #pragma once
 
 // Lists the OMT sources the discovery finds. The first call only starts the discovery, so it asks again
@@ -26,24 +28,39 @@ class OmtInput:public MediaInput {
     omt_receive_t* handle=nullptr;
     std::string address;
     bool warnedVideo=false,warnedAudio=false,announced=false;
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point heard=Clock::now(),made=heard;bool got=false,silent=false;
+    std::thread closing; // ends the old receiver, so that the new one does not wait for it
+    void connect(){
+        handle=omt_receive_create(address.c_str(),static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),
+                                  OMTPreferredVideoFormat_UYVY,OMTReceiveFlags_None);made=Clock::now();
+        if(!handle)throw std::runtime_error("the OMT receiver could not start");}
+    void alive(){heard=Clock::now();got=true;if(silent){silent=false;std::cerr<<"OMT_INPUT is back\n";}}
+    void reviveIfSilent(){
+        const auto now=Clock::now();
+        if(!got||now-heard<std::chrono::seconds(3)||(silent&&now-made<std::chrono::seconds(10)))return;
+        if(!silent){silent=true;std::cerr<<"OMT_INPUT nothing for 3 s: connecting anew until it is back\n";}
+        if(closing.joinable())closing.join();
+        closing=std::thread([old=handle]{omt_receive_destroy(old);});handle=nullptr;
+        connect();}
 public:
     explicit OmtInput(std::string source):address(std::move(source)){
         if(address.empty())throw std::runtime_error("OMT input needs a source name");
-        handle=omt_receive_create(address.c_str(),static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),
-                                  OMTPreferredVideoFormat_UYVY,OMTReceiveFlags_None);
-        if(!handle)throw std::runtime_error("the OMT receiver could not start");
+        connect();
         std::cerr<<"OMT_INPUT address="<<address<<"\n";
     }
-    ~OmtInput(){if(handle)omt_receive_destroy(handle);}
+    ~OmtInput(){if(closing.joinable())closing.join();if(handle)omt_receive_destroy(handle);}
     std::string name()const override{return "OMT "+address;}
     InputTraffic traffic()override{return {};}
     OMTMediaFrame* read(int ms)override{
+        reviveIfSilent();
         const auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(ms);
         for(;;){
             const int left=int(std::chrono::duration_cast<std::chrono::milliseconds>(end-std::chrono::steady_clock::now()).count());
             if(left<=0)return nullptr;
             OMTMediaFrame* f=omt_receive(handle,static_cast<OMTFrameType>(OMTFrameType_Video|OMTFrameType_Audio),left);
             if(!f)return nullptr;
+            if(f->Type==OMTFrameType_Video||f->Type==OMTFrameType_Audio)alive();
 #ifdef FVS_TEST_CLOCK_JUMP
             // Test build only: FVS_JUMP=after_s:back_s:a|av sets the source clock back like vMix did on 2026-12-01.
             {static const auto start=std::chrono::steady_clock::now();static double after=-1,back=0;static bool video=false;

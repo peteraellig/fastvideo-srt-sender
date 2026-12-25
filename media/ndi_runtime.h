@@ -41,6 +41,8 @@ constexpr float audioGain = 10.0f;
 constexpr float audioOutGain = 1.0f;
 constexpr const char* downloadHint = "install the NDI Runtime or NDI Tools from https://ndi.video/tools/";
 
+struct TallyState { bool program, preview; };
+
 class Runtime {
     HMODULE library = nullptr;
     template <class F> void bind(F& target, const char* name) {
@@ -81,6 +83,7 @@ public:
     int (*recvCapture)(void*, VideoFrame*, AudioFrame*, void*, uint32_t) = nullptr; // 1 video, 2 audio, 4 error
     void (*freeVideo)(void*, VideoFrame*) = nullptr;
     void (*freeAudio)(void*, AudioFrame*) = nullptr;
+    bool (*recvTally)(void*, const TallyState*) = nullptr; // kept by the runtime and sent again after a new connection
 
     Runtime() {
         try {
@@ -104,6 +107,7 @@ public:
             bind(recvCapture, "NDIlib_recv_capture_v2");
             bind(freeVideo, "NDIlib_recv_free_video_v2");
             bind(freeAudio, "NDIlib_recv_free_audio_v2");
+            bind(recvTally, "NDIlib_recv_set_tally");
             if (!initialize()) throw std::runtime_error("NDI initialization failed (unsupported CPU?)");
         } catch (...) {
             if (library) { FreeLibrary(library); library = nullptr; } // the destructor does not run after a failed constructor

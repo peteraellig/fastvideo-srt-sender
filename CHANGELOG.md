@@ -1,5 +1,11 @@
 # fastvideo SRT Sender changelog
 
+## 1.0.11 · 25 December 2026
+
+- Enter camera addresses in General setup. If control messages stop for one second, Sender stops ongoing VISCA camera moves.
+- Send tally to NDI cameras or configure CameraTally transmitters and lamps via USB. Use USB audio devices for two-way talkback.
+- NDI and OMT inputs now reconnect automatically if a source disappears without disconnecting.
+
 ## 0.2.14 · 22 December 2026
 
 - Starting, stopping or reconfiguring a tile no longer interrupts other tiles that share its input. Previously, their video would drop out for about a second.

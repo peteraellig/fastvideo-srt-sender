@@ -164,7 +164,7 @@ function buildTiles() {
   const box = $('#tiles');
   for (let i = 0; i < 4; i++) {
     const t = el('section', 'tile');
-    t.innerHTML = `<div class="tileHead"><div class="title"><h2></h2><span class="sub"></span></div><span class="badge off"></span><button class="icon" title="Settings">⚙</button></div>
+    t.innerHTML = `<div class="tileHead"><div class="title"><div class="tRow"><h2></h2><span class="tileTally" hidden></span></div><span class="sub"></span></div><span class="badge off"></span><button class="icon" title="Settings">⚙</button></div>
       <div class="preview"><img alt="" hidden><div class="ph"></div></div>
       <div class="kpis"></div>
       <svg class="spark" viewBox="0 0 120 24" preserveAspectRatio="none"></svg>
@@ -510,6 +510,8 @@ function openDialog(which) {
     $('#omtAddr').value = c.source.startsWith('omt:') ? c.source.slice(4) : '';
     $('#omtAddrRow').hidden = true;
     searchOmt(which);
+    f.tally_cam.replaceChildren(...[1, 2, 3, 4].map(n => new Option(`Camera ${n}`, n === which + 1 ? 0 : n)), new Option('none', -1)); // 0 = the number of the tile
+    f.tally_cam.value = String(c.tally_cam === which + 1 ? 0 : c.tally_cam || 0);
     f.name.value = c.name; f.source.value = c.source; f.codec.value = c.codec; f.backend.value = c.backend; f.preset.value = c.preset || 'p4';
     f.resolution.value = String(c.resolution); f.kbps.value = c.kbps; f.cbr.checked = c.cbr !== false; f.keyframes.value = ['key1', 'key2', 'refresh'].includes(c.keyframes) ? c.keyframes : 'request'; f.sound.value = c.sound; f.akbps.value = String(c.akbps || 192);
   }
@@ -559,21 +561,68 @@ $('#dlgSave').onclick = async ev => {
         source = 'omt:' + addr;
       }
       await api('PUT', `/api/tiles/${editing + 1}`, { ...srt, name: f.name.value, source, codec: f.codec.value, backend: f.backend.value, preset: f.preset.value,
-        resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, keyframes: f.keyframes.value, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
+        tally_cam: Number(f.tally_cam.value), resolution: Number(f.resolution.value), kbps: Number(f.kbps.value), cbr: f.cbr.checked, keyframes: f.keyframes.value, sound: f.sound.value, akbps: Number(f.akbps.value), keylen: Number(f.keylen.value) });
     }
     $('#dlg').close();
     refresh();
   } catch (e) { $('#dlgErr').textContent = e.message; }
 };
 
+// Short messages beside the title of a box: they never take a line of their own, so nothing moves.
+const sayTimer = new Map();
+function say(box, text, bad) {
+  box.textContent = box.title = text;
+  box.className = 'gNote' + (bad ? ' err' : '');
+  clearTimeout(sayTimer.get(box));
+  sayTimer.set(box, setTimeout(() => { sayTimer.delete(box); box.textContent = box.title = ''; if (state) renderProductions(); }, bad ? 6000 : 2500));
+}
+// The first click asks, the second within 4 seconds does it.
+function sure(button, action) {
+  if (button.dataset.word) { clearTimeout(button.sure); button.unsure(); action(); return; }
+  button.dataset.word = button.textContent;
+  button.style.minWidth = button.offsetWidth + 'px';
+  button.textContent = 'Sure?';
+  button.classList.add('stop');
+  button.unsure = () => { button.textContent = button.dataset.word; delete button.dataset.word; button.classList.remove('stop'); };
+  button.sure = setTimeout(button.unsure, 4000);
+}
+// A floating window: the program can be used while it is open. It opens beside its button and is moved by its title.
+function floatWindow(dlg, opener, fill) {
+  const head = $('.floatHead', dlg);
+  const place = (x, y) => { // always wholly reachable
+    dlg.style.left = Math.max(0, Math.min(x, innerWidth - dlg.offsetWidth)) + 'px';
+    dlg.style.top = Math.max(0, Math.min(y, innerHeight - dlg.offsetHeight)) + 'px';
+  };
+  opener.addEventListener('click', () => {
+    if (dlg.open) { dlg.close(); return; }
+    fill();
+    const r = opener.getBoundingClientRect();
+    dlg.show();
+    // the first time below the button, or above it when there is no room; then where it was
+    if (!dlg.style.left) place(r.right - dlg.offsetWidth, r.bottom + 10 + dlg.offsetHeight <= innerHeight ? r.bottom + 10 : r.top - 10 - dlg.offsetHeight);
+    else place(dlg.offsetLeft, dlg.offsetTop);
+  });
+  $('.floatClose', dlg).addEventListener('click', () => dlg.close());
+  dlg.addEventListener('keydown', ev => { if (ev.key === 'Escape') dlg.close(); });
+  addEventListener('resize', () => { if (dlg.open) place(dlg.offsetLeft, dlg.offsetTop); });
+  head.addEventListener('pointerdown', ev => {
+    if (ev.button || ev.target.closest('button')) return;
+    const dx = ev.clientX - dlg.offsetLeft, dy = ev.clientY - dlg.offsetTop;
+    const move = e => place(e.clientX - dx, e.clientY - dy);
+    head.setPointerCapture(ev.pointerId);
+    head.addEventListener('pointermove', move);
+    head.addEventListener('lostpointercapture', () => head.removeEventListener('pointermove', move), { once: true });
+    ev.preventDefault();
+  });
+}
+
 for (const box of [$('#defHost'), $('#defPort'), $('#defLatency')]) {
   box.onchange = async () => {
-    const msg = $('#defMsg');
     try {
       await api('PUT', '/api/defaults', { host: $('#defHost').value.trim(), port: Number($('#defPort').value), latency: Number($('#defLatency').value) });
-      msg.textContent = 'Defaults saved.'; msg.className = 'prodMsg';
+      say($('#defMsg'), '✓ saved');
       for (const other of [$('#defHost'), $('#defPort'), $('#defLatency')]) other.dataset.bad = '';
-    } catch (e) { msg.textContent = e.message; msg.className = 'prodMsg err'; box.dataset.bad = '1'; }
+    } catch (e) { say($('#defMsg'), e.message, true); box.dataset.bad = '1'; }
     refresh();
   };
   box.onkeydown = ev => { if (ev.key === 'Enter') box.blur(); };
@@ -585,40 +634,54 @@ $('#previewRate').onchange = async ev => {
   refresh();
 };
 // ---- productions ----
+// The list holds everything in the folder «productions» of this program. ● = the loaded one: "Save" stores into it.
+// "Import" and "Save as" open the file windows of Windows (filedialog_windows.go).
 let prodShown = '';
 function renderProductions() {
   const p = state.production, list = $('#prodList');
-  const key = JSON.stringify(p.list);
-  if (list.dataset.key !== key) { // rebuilt only when the names change, so a selection stays
-    const chosen = list.value;
+  const key = JSON.stringify([p.list, p.current]);
+  if (list.dataset.key !== key) { // rebuilt only when something changes, so a selection stays
+    const chosen = p.current !== prodShown ? p.current : list.value;
     list.innerHTML = '';
-    for (const n of p.list) list.appendChild(new Option(n, n));
+    for (const n of p.list) list.appendChild(new Option((n === p.current ? '● ' : '○ ') + n, n));
     list.value = p.list.includes(chosen) ? chosen : p.current;
     list.dataset.key = key;
-  }
-  if (p.current !== prodShown) { // a production was saved or loaded: offer its name for the next save
     prodShown = p.current;
-    list.value = p.current;
-    $('#prodName').value = p.current;
   }
-  $('#prodSub').textContent = p.current ? `Production: ${p.current}${p.changed ? ' · changed since it was saved' : ' · saved'}` : 'No production chosen';
-  $('#prodSub').title = p.folder;
+  const m = $('#prodMsg');
+  if (!sayTimer.has(m)) {
+    m.textContent = p.current ? `${p.current} · ${p.changed ? 'changed' : 'saved'}` : 'no production loaded';
+    m.title = m.textContent;
+    m.className = 'gNote' + (p.current && p.changed ? ' wait' : ' calm');
+  }
   $('#prodLoad').disabled = $('#prodDelete').disabled = !list.value;
 }
-function prodSay(text, bad) { const m = $('#prodMsg'); m.textContent = text; m.className = 'prodMsg' + (bad ? ' err' : ''); }
 const activeStreams = () => state.tiles.filter(t => t.config.on).length + (state.recv.on ? 1 : 0);
 async function prodDo(action, done) {
-  try { await action(); prodSay(done); } catch (e) { prodSay(e.message, true); }
+  try { const r = await action(); const text = typeof done === 'function' ? done(r) : done; if (text) say($('#prodMsg'), text); }
+  catch (e) { say($('#prodMsg'), e.message, true); }
   await refresh();
 }
 $('#prodSave').onclick = () => {
-  const name = $('#prodName').value.trim();
-  if (!name) { prodSay('Enter a name for the production.', true); return; }
-  const exists = state.production.list.some(n => n.toLowerCase() === name.toLowerCase());
-  if (exists && !confirm(`Overwrite the stored production "${name}"?`)) return;
-  prodDo(() => api('PUT', `/api/productions/${encodeURIComponent(name)}`, {}), `"${name}" saved.`);
+  const name = state.production.current;
+  if (!name) { say($('#prodMsg'), 'no production loaded: use New first', true); return; }
+  prodDo(() => api('PUT', `/api/productions/${encodeURIComponent(name)}`, {}), '✓ saved');
 };
-$('#prodName').onkeydown = ev => { if (ev.key === 'Enter') $('#prodSave').click(); };
+// New: only a name, the production goes into the list. "Save as" is for files in other places.
+floatWindow($('#newDlg'), $('#prodNew'), () => { $('#newName').value = ''; setTimeout(() => $('#newName').focus()); });
+$('#newForm').onsubmit = async ev => {
+  ev.preventDefault();
+  const name = $('#newName').value.trim();
+  if (!name) { say($('#newNote'), 'enter a name', true); return; }
+  if (state.production.list.some(n => n.toLowerCase() === name.toLowerCase())) { say($('#newNote'), 'this name exists already', true); return; }
+  try { await api('PUT', `/api/productions/${encodeURIComponent(name)}`, {}); }
+  catch (e) { say($('#newNote'), e.message, true); return; }
+  $('#newDlg').close();
+  say($('#prodMsg'), '✓ created');
+  refresh();
+};
+$('#prodSaveAs').onclick = () => prodDo(() => api('POST', '/api/save-production-as', {}), r => !r.path ? '' : r.listed ? '✓ saved' : `✓ written to ${r.path}`);
+$('#prodImport').onclick = () => prodDo(() => api('POST', '/api/import-production', {}), r => !r.path ? '' : r.name ? `✓ "${r.name}" imported, not loaded yet` : 'not imported');
 $('#prodLoad').onclick = () => {
   const name = $('#prodList').value;
   if (!name) return;
@@ -627,16 +690,17 @@ $('#prodLoad').onclick = () => {
   if (state.production.changed) warn.push(`The changes since "${state.production.current}" was saved are lost.`);
   if (!state.production.current) warn.push('The current setup is not stored as a production and will be replaced.');
   if (warn.length && !confirm(`Load "${name}"?\n\n${warn.join('\n')}`)) return;
-  prodShown = null;
-  prodDo(() => api('POST', `/api/productions/${encodeURIComponent(name)}/load`, {}), `"${name}" loaded. All streams are stopped.`);
+  prodDo(() => api('POST', `/api/productions/${encodeURIComponent(name)}/load`, {}), '✓ loaded, all streams are stopped');
 };
 $('#prodList').ondblclick = () => $('#prodLoad').click();
 $('#prodList').onchange = () => { $('#prodLoad').disabled = $('#prodDelete').disabled = !$('#prodList').value; };
 $('#prodDelete').onclick = () => {
   const name = $('#prodList').value;
-  if (name && confirm(`Delete the stored production "${name}"?`)) prodDo(() => api('DELETE', `/api/productions/${encodeURIComponent(name)}`, {}), `"${name}" deleted.`);
+  if (name) sure($('#prodDelete'), () => {
+    if ($('#prodList').value !== name && $('#prodList').value) return; // another one was marked in between
+    prodDo(() => api('DELETE', `/api/productions/${encodeURIComponent(name)}`, {}), '✓ deleted');
+  });
 };
-$('#prodFolder').onclick = () => prodDo(() => api('POST', '/api/open-productions', {}), 'Folder opened.');
 
 // ---- help window (text in help.html, loaded when first opened) ----
 let helpLoaded = false;

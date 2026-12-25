@@ -56,3 +56,16 @@ func TestTurnedAwaySender(t *testing.T) {
 		t.Error("nobody asked for a key picture")
 	}
 }
+
+func TestDialError(t *testing.T) {
+	for _, c := range [][3]string{
+		{"Connection setup failure: connection timed out", "Connection timeout", "no answer from h:1"},
+		{"Connection setup failure: connection timed out", "", "no answer from h:1"},
+		{"Connection setup failure: connection rejected", "Incorrect passphrase", "h:1: Incorrect passphrase"},
+		{"Connection setup failure: unable to create/configure SRT socket", "", "h:1: unable to create/configure SRT socket"},
+	} {
+		if got := dialError("h:1", c[0], c[1]).Error(); got != c[2] {
+			t.Errorf("%q", got)
+		}
+	}
+}
