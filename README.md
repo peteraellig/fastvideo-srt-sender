@@ -1,4 +1,4 @@
-# fastvideo SRT Sender - new with tally, talkback and PTZ ViscaIP over NDI
+# <img src="logo/fast_video_SRT.png" width="48" alt=""> fastvideo SRT Sender - new with tally, talkback and PTZ ViscaIP over NDI
 
 
 Sender streams up to four SRT feeds from the venue to the control room and receives one return feed.
