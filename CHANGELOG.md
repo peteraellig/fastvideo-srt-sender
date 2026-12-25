@@ -2,9 +2,11 @@
 
 ## 1.0.11 · 25 December 2026
 
-- Enter camera addresses in General setup. If control messages stop for one second, Sender stops ongoing VISCA camera moves.
-- Send tally to NDI cameras or configure CameraTally transmitters and lamps via USB. Use USB audio devices for two-way talkback.
-- NDI and OMT inputs now reconnect automatically if a source disappears without disconnecting.
+- Send tally to NDI cameras or configure CameraTally transmitters and lamps over USB. Talkback supports USB audio devices.
+- Set up PTZ cameras under **General setup → Camera control**. Sender stops active VISCA movements after one second without a control message.
+- NDI and OMT inputs now reconnect automatically after a signal loss.
+
+Manuals · [Tally](https://fastvideo.ch/srt-tally.html) · [Talkback](https://fastvideo.ch/srt-talkback.html) · [PTZ](https://fastvideo.ch/srt-ptz.html)
 
 ## 0.2.14 · 22 December 2026
 
