@@ -69,6 +69,7 @@ func main() {
 	}()
 	url := "http://" + ln.Addr().String() + "/"
 	log.Printf("interface on %s", url)
+	reopen.start(filepath.Dir(*cfgPath))
 	if *headless {
 		select {}
 	}

@@ -62,6 +62,7 @@ extern "C" {
 #include "video_format.h"
 #include "gpu_path.h"
 #include "interlace_sei.h"
+#include "source_clock.h"
 #include "cpu_convert.h"
 #include "crash_report.h"
 #include "param_repeat.h"
@@ -248,7 +249,7 @@ class TileWorker {
     std::atomic<bool> ready{false}; // encoder open: from now on a skipped picture counts as dropped
     std::unique_ptr<prep::Repeater> repeater; // intra refresh: parameter sets again at every recovery point
     int64_t pictureNo=0,keyEvery=0; // NVENC intra refresh: every keyEvery-th picture is forced to a key picture
-    int64_t lastPts=INT64_MIN,videoShift=0; // videoShift: frames added to the source clock since it jumped back
+    int64_t lastPts=INT64_MIN;srcclock::SourceClock clock;srcclock::SoundFollower follow; // see source_clock.h
     int64_t audioPts=AV_NOPTS_VALUE,audioNextTs=0,audioShift=0; // in samples on the stream's time line
 public:
     std::atomic<uint64_t> frames{0},dropped{0},bytes{0},encodeUs{0},prepareUs{0},encodeCount{0};
@@ -269,7 +270,7 @@ public:
     std::string outName()const{int w=outW,h=outH;return w?std::to_string(w)+"x"+std::to_string(h):"";}
 private:
     void setError(const std::string& e){std::lock_guard l(errMutex);if(error!=e)LOG("TILE_ERROR ch="<<cfg.ch<<" "<<e);error=e;}
-    void closeAll(){ready=false;mux.reset();if(venc)avcodec_free_context(&venc);for(auto& t:sound){avcodec_free_context(&t.enc);av_frame_free(&t.frame);}sound.clear();interlaceMark.reset();cpuScaler.reset();cpuSameSize=false;scaler.reset();onGpu=false;av_frame_free(&vf);key={};outW=outH=0;lastPts=INT64_MIN;videoShift=0;audioPts=AV_NOPTS_VALUE;audioShift=0;}
+    void closeAll(){ready=false;mux.reset();if(venc)avcodec_free_context(&venc);for(auto& t:sound){avcodec_free_context(&t.enc);av_frame_free(&t.frame);}sound.clear();interlaceMark.reset();cpuScaler.reset();cpuSameSize=false;scaler.reset();onGpu=false;av_frame_free(&vf);key={};outW=outH=0;lastPts=INT64_MIN;follow.reset();audioPts=AV_NOPTS_VALUE;audioShift=0;}
     void run(){
         MmThread mm;
         for(;;){Shared p;{std::unique_lock l(m);cv.wait(l,[this]{return stop||!q.empty();});if(stop)return;p=std::move(q.front());q.pop_front();}
@@ -334,15 +335,21 @@ private:
             }else mux->write(pkt,c->time_base,track);
             av_packet_unref(pkt);}
     }
+    int64_t sourceShift(const OMTMediaFrame& f){
+        const bool picture=f.Type==OMTFrameType_Video;
+        const int64_t s=clock.map(picture?0:1,f.Timestamp,picture?10000000LL*f.FrameRateD/f.FrameRateN:10000000LL*f.SamplesPerChannel/48000,std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()/100);
+        if(clock.jumped)LOG("SOURCE_CLOCK ch="<<cfg.ch<<" jumped by "<<double(clock.jumped)/1e7<<" s ("<<(picture?"picture":"sound")<<"): the stream goes on");
+        return s;}
     void video(const InputPacket& p){
         auto& f=p.frame;Key k{f.Width,f.Height,f.FrameRateN,f.FrameRateD,bool(f.Flags&OMTVideoFlags_Interlaced)};
         if(!venc||!(k==key))open(f);
         if(cfg.ch==1&&fault::due("encoder"))Sleep(INFINITE);
         auto t0=std::chrono::steady_clock::now();
-        // A source may set its clock back (vMix did on 2026-12-01 when a source was switched, on all outputs at once).
-        // Then the time line goes on from the last picture; a small step back only moves this one picture as before.
-        const int64_t src=(int64_t)std::llround(double(f.Timestamp)*f.FrameRateN/(double(f.FrameRateD)*1e7));int64_t pts=src+videoShift;
-        if(lastPts!=INT64_MIN&&pts<=lastPts){if(lastPts-pts>int64_t(f.FrameRateN/f.FrameRateD))videoShift=lastPts+1-src;pts=lastPts+1;}
+        // A jump of the source clock is taken out by sourceShift; a small step back only moves this one picture.
+        // Stamp and shift are rounded apart: the pictures stay on the grid of the source.
+        const double perUnit=double(f.FrameRateN)/(double(f.FrameRateD)*1e7);
+        int64_t pts=(int64_t)std::llround(double(f.Timestamp)*perUnit)+(int64_t)std::llround(double(sourceShift(f))*perUnit);
+        if(lastPts!=INT64_MIN&&pts<=lastPts)pts=lastPts+1;
         lastPts=pts;
         std::unique_ptr<AVFrame,void(*)(AVFrame*)> hwFrame(nullptr,[](AVFrame* x){av_frame_free(&x);});
         AVFrame* picture=vf;
@@ -369,14 +376,15 @@ private:
     void audio(const InputPacket& p){
         if(sound.empty()||!mux)return; // no video yet: nothing to sync to
         auto& f=p.frame;int n=f.SamplesPerChannel,channels=f.Channels;if(n<=0)return;
-        int64_t ts=int64_t(std::llround(double(f.Timestamp)*48000/1e7))+audioShift;
+        int64_t ts=int64_t(std::llround(double(f.Timestamp+sourceShift(f))*48000/1e7))+audioShift;
         // Start, or a gap/jump of more than 100 ms: restart the audio clock at this packet. A jump back (the source set
         // its clock back, see video()) goes on where the stream stands: the muxer refuses every sound packet with an
         // earlier time, until the source clock is back where it was – on 2026-12-01 that took 8.5 minutes.
         if(audioPts==AV_NOPTS_VALUE||std::llabs(ts-audioNextTs)>4800){
             for(auto& t:sound){t.left.clear();t.right.clear();}
             if(audioPts!=AV_NOPTS_VALUE&&ts<audioNextTs){audioShift+=audioNextTs-ts;ts=audioNextTs;}
-            audioPts=ts;}
+            audioPts=ts;follow.reset();}
+        follow.packet(ts-(audioPts+int64_t(sound[0].left.size())));
         audioNextTs=ts+n;
         const float* data=p.audio.data();
         // A channel the input does not have stays silent.
@@ -384,6 +392,8 @@ private:
         for(size_t k=0;k<sound.size();++k){append(sound[k].left,cfg.tracks[k].first);append(sound[k].right,cfg.tracks[k].second);}
         const int fs=sound[0].enc->frame_size;
         while(int(sound[0].left.size())>=fs){
+            const bool first=!follow.moved;audioPts+=follow.step();
+            if(first&&follow.moved)LOG("SOUND_CLOCK ch="<<cfg.ch<<" sound and time stamps of the source drift apart: the stream follows the time stamps");
             for(size_t k=0;k<sound.size();++k){Track& t=sound[k];
                 if(av_frame_make_writable(t.frame)<0)throw std::runtime_error("audio frame not writable");
                 std::memcpy(t.frame->data[0],t.left.data(),size_t(fs)*4);std::memcpy(t.frame->data[1],t.right.data(),size_t(fs)*4);

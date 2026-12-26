@@ -3,7 +3,7 @@
 #talkDlg { position: fixed; z-index: 20; inset: 0 auto auto 0; width: min(900px, 96vw); margin: 0; padding: 0; border: 2px solid var(--edge); border-radius: 10px; background: var(--card); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
 #talkDlg #talkCard { margin: 0; border: 0; } #talkDlg .tbHead { cursor: move; touch-action: none; user-select: none; }
 #talkDlg .tbSlider { grid-template-columns: 62px minmax(0, 1fr) 64px; }
-.tbHead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 18px; align-items: center; min-height: 32px; }
+.tbHead { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: 18px; align-items: center; min-height: 32px; }
 .tbHead h2 { font-size: 15px; margin: 0; }
 .tbLine { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 700; color: var(--dim); }
 .tbLine span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

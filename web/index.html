@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <div class="topLeft">
-    <div class="probe" id="probeLine">Checking encoders…</div>
+    <div class="probe" id="probeLine"></div>
   </div>
   <img class="titleLogo" src="title.png" alt="fastvideo SRT sender">
   <div class="topRight"><div class="credit" id="credit">Peter Aellig</div><div id="clock">–</div></div>
@@ -70,6 +70,10 @@
             <label>Latency ms<input id="defLatency" class="wNum" type="number" min="20" max="8000" step="10"></label>
           </div>
         </div>
+        <div class="gBox">
+          <div class="gHead"><h3>Encoder check</h3><span class="gNote"></span><button type="button" id="encShow" title="Every encoder of this PC with its measured values">Show table</button></div>
+          <div class="tbLine two" id="encLine"><i></i><span>Checking encoders…</span></div>
+        </div>
       </div>
       <div class="gCol">
         <div class="gBox">
@@ -90,7 +94,10 @@
           <div class="gState"><div class="tbLine second" id="talkSecond"><span></span></div><b class="gMuted" id="talkQuiet"></b></div>
         </div>
         <div class="gBox">
-          <div class="gHead"><h3>Preview frames</h3><select id="previewRate" aria-label="Preview frames per second" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select><span class="dim">per second</span></div>
+          <div class="gHead"><h3>Preview frames</h3><select id="previewRate" aria-label="Preview frames per second" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select><span class="dim">per second</span><span class="gNote" id="rateMsg"></span></div>
+        </div>
+        <div class="gBox" title="For operation over many days: closes this window and opens it again in the same place, so its browser starts fresh. The program goes on, picture and sound are not interrupted. At the daily time it waits while somebody is working in this window.">
+          <div class="gHead"><h3>Window</h3><label class="gActive"><input type="checkbox" id="winDaily">reopen daily at</label><input type="time" id="winTime" aria-label="Time for reopening the window every day" required><span class="gNote" id="winMsg"></span><button type="button" id="winNow">Reopen now</button></div>
         </div>
       </div>
     </div>
@@ -98,12 +105,13 @@
   </section>
   </div>
 
-  <details class="card" id="probeCard">
-    <summary>Encoder check <span class="dim">at program start · 1280x720p50 test picture · frame budget 20 ms · one encoder at a time, without scaling</span></summary>
-    <table class="probe-table" id="probeTable"></table>
-  </details>
 </main>
 
+<dialog id="encDlg" class="float">
+  <div class="floatHead"><h2>Encoder check</h2><span class="gNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
+  <p class="hint">Done at every program start with a 1280×720p50 test picture, one encoder at a time and without scaling. One picture may take 20 ms.</p>
+  <table class="probe-table" id="probeTable"></table>
+</dialog>
 <dialog id="dlg">
   <form method="dialog" id="dlgForm">
     <h2 id="dlgTitle">Settings</h2>
@@ -224,7 +232,7 @@
     <div class="floatHead"><h2>Data channel</h2><span class="gNote" id="dcNote"></span><button type="button" class="icon floatClose" title="Close">✕</button></div>
     <div class="tyLine" id="dcState"><i></i><span>–</span></div>
     <label>Link from SRT Bridge (Setup, Data channel)<input id="dcLink" type="password" autocomplete="off"></label>
-    <p class="hint">The same link as in FastVideo Receiver, General setup, Control room. It holds the access key, so it is never shown again. Tally, Camera control and Talkback use it; no port has to be opened here.</p>
+    <p class="hint">The same link as in FastVideo Receiver, General setup, Data channel. It holds the access key, so it is never shown again. Tally, Camera control and Talkback use it; no port has to be opened here.</p>
     <dl class="dcFacts"><dt>SRT Bridge</dt><dd id="dcBridge"></dd><dt>Tally</dt><dd id="dcTally"></dd><dt>Talkback</dt><dd id="dcTalk"></dd><dt>Cameras</dt><dd id="dcCam"></dd></dl>
     <div class="tyButtons"><button type="submit" class="primary">Save</button><button type="button" class="ghost last" id="dcRemove">Remove</button></div>
   </form>

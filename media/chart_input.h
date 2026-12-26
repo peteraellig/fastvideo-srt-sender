@@ -1,4 +1,4 @@
-// Test chart: the input "chart" of a send tile, drawn after the IDentify 4 picture (Z:\Projects\ID4\src\PatternRenderer.cs),
+// Test chart: the input "chart" of a send tile, drawn after the IDentify 4 picture (ID4\src\PatternRenderer.cs),
 // always 1920x1080 at the chosen rate (1080i/p 50, 59.94, 60).
 //
 //   colour bars (7 x 240 px, the 8th column is the ground) · grey ramp · moving colour strip (hue turns once in 8 s)

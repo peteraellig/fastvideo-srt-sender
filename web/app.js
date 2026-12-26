@@ -304,11 +304,15 @@ function renderTile(i) {
 }
 
 function renderProbe() {
-  const line = $('#probeLine');
-  if (state.probing) { line.textContent = 'Checking encoders (CBR, sessions)…'; return; }
-  if (state.probe_error) { line.textContent = 'Encoder check failed: ' + state.probe_error; line.className = 'probe err'; return; }
+  const show = (kind, text) => {
+    $('#encLine').className = 'tbLine two ' + kind;
+    const line = $('#encLine span');
+    if (line.textContent !== text) line.textContent = line.title = text;
+  };
+  if (state.probing) { show('wait', 'checking (CBR, sessions)…'); return; }
+  if (state.probe_error) { show('bad', 'failed: ' + state.probe_error); return; }
   const ok = (state.probe?.encoders || []).filter(e => e.usable).map(e => `${backendName[e.name] || e.name} ${codecName(e.codec)}`);
-  line.textContent = ok.length ? 'CBR ready: ' + ok.join(' · ') : 'No encoder keeps CBR on this PC';
+  if (ok.length) show('live', 'ready: ' + ok.join(' · ')); else show('bad', 'no encoder keeps CBR on this PC');
   const table = $('#probeTable');
   if (table.dataset.done) return;
   table.dataset.done = '1';
@@ -421,6 +425,7 @@ function refresh() {
 async function refreshOnce() {
   try {
     state = await api('GET', '/api/state');
+    $('#probeLine').textContent = '';
     const rateBox = $('#previewRate');
     if (document.activeElement !== rateBox) rateBox.value = String(state.preview_fps);
     for (const [box, value] of [[$('#defHost'), state.default_host], [$('#defPort'), state.default_port], [$('#defLatency'), state.default_latency]])
@@ -431,7 +436,7 @@ async function refreshOnce() {
     renderReceiver();
     renderProbe();
     renderProductions();
-  } catch { $('#probeLine').textContent = 'Program not reachable'; }
+  } catch { $('#probeLine').textContent = 'Program not reachable'; $('#probeLine').className = 'probe err'; }
 }
 
 // Pictures: one waiting request for all tiles (0..3 send, 4 receive), about 12.5 pictures per second each.
@@ -587,6 +592,12 @@ function sure(button, action) {
   button.sure = setTimeout(button.unsure, 4000);
 }
 // A floating window: the program can be used while it is open. It opens beside its button and is moved by its title.
+let frontmost = 20;
+function toFront(dlg) { dlg.style.zIndex = ++frontmost; }
+document.addEventListener('pointerdown', ev => {
+  const dlg = ev.target.closest('dialog.float, #talkDlg');
+  if (dlg) toFront(dlg);
+}, true);
 function floatWindow(dlg, opener, fill) {
   const head = $('.floatHead', dlg);
   const place = (x, y) => { // always wholly reachable
@@ -598,6 +609,7 @@ function floatWindow(dlg, opener, fill) {
     fill();
     const r = opener.getBoundingClientRect();
     dlg.show();
+    toFront(dlg);
     // the first time below the button, or above it when there is no room; then where it was
     if (!dlg.style.left) place(r.right - dlg.offsetWidth, r.bottom + 10 + dlg.offsetHeight <= innerHeight ? r.bottom + 10 : r.top - 10 - dlg.offsetHeight);
     else place(dlg.offsetLeft, dlg.offsetTop);
@@ -627,9 +639,25 @@ for (const box of [$('#defHost'), $('#defPort'), $('#defLatency')]) {
   };
   box.onkeydown = ev => { if (ev.key === 'Enter') box.blur(); };
 }
+// Window: opened again by hand or daily (reopen_windows.go).
+async function loadWindow() {
+  const w = await api('GET', '/api/window');
+  $('#winDaily').checked = w.daily; $('#winTime').value = w.time; $('#winNow').disabled = !w.open;
+}
+async function saveWindow() {
+  try { await api('PUT', '/api/window', { daily: $('#winDaily').checked, time: $('#winTime').value }); say($('#winMsg'), 'saved'); }
+  catch (e) { say($('#winMsg'), e.message, true); loadWindow().catch(() => {}); }
+}
+$('#winDaily').onchange = saveWindow;
+$('#winTime').onchange = () => { if ($('#winTime').value) saveWindow(); };
+$('#winNow').onclick = async () => {
+  try { await api('POST', '/api/window/reopen', {}); } catch (e) { say($('#winMsg'), e.message, true); }
+};
+loadWindow().catch(() => {});
+
 $('#previewRate').onchange = async ev => {
   try { await api('PUT', '/api/preview-rate', { fps: Number(ev.target.value) }); }
-  catch (e) { $('#probeLine').textContent = e.message; }
+  catch (e) { say($('#rateMsg'), e.message, true); }
   ev.target.blur();
   refresh();
 };
@@ -668,6 +696,7 @@ $('#prodSave').onclick = () => {
   prodDo(() => api('PUT', `/api/productions/${encodeURIComponent(name)}`, {}), '✓ saved');
 };
 // New: only a name, the production goes into the list. "Save as" is for files in other places.
+floatWindow($('#encDlg'), $('#encShow'), () => {});
 floatWindow($('#newDlg'), $('#prodNew'), () => { $('#newName').value = ''; setTimeout(() => $('#newName').focus()); });
 $('#newForm').onsubmit = async ev => {
   ev.preventDefault();

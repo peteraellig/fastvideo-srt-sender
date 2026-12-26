@@ -79,7 +79,7 @@ function dataError(text) {
   const sides = el('div', 'tbSides');
   sides.append(input.box, output.box);
   card.append(head, sides);
-  // In the sender the card is a floating window: General setup has a box with the switch, the state and the button
+  // The card is a floating window: General setup has a box with the switch, the state and the button
   // that opens it. The program can be used while it is open; it is moved by its title line.
   const dlg = $('#talkDlg'), opener = $('#talkOpen');
   if (dlg) {
@@ -91,6 +91,7 @@ function dataError(text) {
     opener.addEventListener('click', () => { if (dlg.open) dlg.close(); else {
       const r = opener.getBoundingClientRect();
       dlg.show();
+      toFront(dlg);
       if (!dlg.style.left) place(r.right - dlg.offsetWidth, r.bottom + 10 + dlg.offsetHeight <= innerHeight ? r.bottom + 10 : r.top - 10 - dlg.offsetHeight); // the first time below or above the button, then where it was
       else place(dlg.offsetLeft, dlg.offsetTop);
     } });
@@ -191,7 +192,7 @@ function dataError(text) {
     if (c.off) text = 'off: switch it on in General setup (active)';
     else if (!hasIn && !hasOut) { kind = active ? 'wait' : ''; text = active ? 'choose a sound device' : 'off: choose a sound device'; }
     else if (broken.length) { kind = 'bad'; text = broken.join(' · '); }
-    else if (!st.has_link) { kind = 'wait'; text = room ? 'no link yet: paste it below, Connection to the studio' : 'no link yet: General setup, Data channel ⚙'; }
+    else if (!st.has_link) { kind = 'wait'; text = 'no link yet: General setup, Data channel ⚙'; }
     else if (!l.connected) { kind = 'bad'; text = 'not connected' + (l.error ? ': ' + dataError(l.error) : ''); }
     else if (!peers.length) { kind = 'wait'; text = `connected to SRT Bridge, no ${other} with talkback yet`; }
     else { kind = 'live'; text = `connected to ${peers.join(', ')}`; }
@@ -202,7 +203,7 @@ function dataError(text) {
       if (c.off) showBox('', 'off', '');
       else if (!hasIn && !hasOut) showBox('wait', 'no sound device yet', 'choose it with ⚙');
       else if (kind === 'live') showBox(kind, 'on · ' + nameIn, nameOut, hasIn && c.muted, hasOut && c.listen_off);
-      else showBox(kind, kind === 'wait' && st.has_link ? 'waiting for the control room' : text, `${nameIn} · ${nameOut}`, hasIn && c.muted, hasOut && c.listen_off);
+      else showBox(kind, kind === 'wait' && st.has_link ? `waiting for the ${other}` : text, `${nameIn} · ${nameOut}`, hasIn && c.muted, hasOut && c.listen_off);
     }
     put(lineText, text);
     document.dispatchEvent(new CustomEvent('talkstate', { detail: st })); // for General setup (tally.js, control.js)

@@ -104,7 +104,7 @@ button:disabled { opacity: .5; cursor: default; }
 .gBox .dim, .gBox label, .gBox .tyLine, .gBox .tbLine { color: #b3c2de; }
 .gBox .live.tyLine, .gBox .live.tbLine { color: var(--ok-text); } .gBox .wait.tyLine, .gBox .wait.tbLine { color: var(--wait-text); } .gBox .bad.tyLine, .gBox .bad.tbLine { color: var(--bad); }
 .gActive { flex-direction: row; align-items: center; gap: 5px; cursor: pointer; } .gActive input { margin: 0; width: 16px; height: 16px; }
-.gBox .tyLine, .gBox .tbLine { height: 22px; }
+.gBox .tyLine, .gBox .tbLine { height: 22px; } .gBox .tbLine.two { height: 38px; }
 .gState { display: flex; align-items: center; gap: 8px; height: 22px; } .gState .tbLine { flex: 1; } .gState .second { padding-left: 20px; }
 .gMuted { flex: none; background: #a3141f; color: #fff; border: 2px dashed #fff; border-radius: 5px; padding: 0 8px; font-size: 11px; line-height: 18px; } .gMuted:empty { display: none; }
 .gFields { display: flex; flex-wrap: wrap; gap: 8px 10px; } .wIP { width: 140px; } .wNum { width: 84px; } .wAddr { width: 180px; }
@@ -242,3 +242,5 @@ dialog.float { position: fixed; z-index: 20; inset: 0 auto auto 0; width: min(58
 /* camera control */
 #camDlg { width: min(680px, 96vw); } #camDlg h3 { margin: 14px 0 4px; font-size: 13px; } .camRow { align-items: end; margin-top: 8px; } #camAdapter { width: 250px; }
 .camAddrs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; margin-top: 10px; } .camAddrs input { width: 100%; } .camAddrs .tyLine { height: 20px; margin-top: 4px; }
+#encDlg { width: min(1060px, 96vw); }
+.tbLine.two span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

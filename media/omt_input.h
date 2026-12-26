@@ -67,6 +67,9 @@ public:
              if(after<0){after=1e9;if(const char* e=std::getenv("FVS_JUMP")){double a=0,b=0;char w[4]{};if(std::sscanf(e,"%lf:%lf:%3s",&a,&b,w)>=2){after=a;back=b;video=std::string(w)=="av";}}}
              if(std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()>after&&(f->Type==OMTFrameType_Audio||video))
                  f->Timestamp-=int64_t(back*1e7);}
+            // FVS_DRIFT=ppm: the sound stamps run faster than the samples.
+            if(f->Type==OMTFrameType_Audio)if(const char* e=std::getenv("FVS_DRIFT")){static const int64_t first=f->Timestamp;
+                f->Timestamp+=int64_t(double(f->Timestamp-first)*std::atof(e)/1e6);}
 #endif
             if(f->Type==OMTFrameType_Video){
                 if(f->Codec!=OMTCodec_UYVY||!f->Data||f->Width<16||f->Height<16||f->Stride<f->Width*2||f->FrameRateN<=0||f->FrameRateD<=0){

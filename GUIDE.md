@@ -29,7 +29,7 @@ Two UHD channels were tested at up to 60p through the full **Sender → Bridge �
 
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 1.0.11](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.11). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 1.0.14](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.14). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
 3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT or NDI input, or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
 4. To receive a return stream, configure the listener connection on the receive tile and select SDI, OMT or NDI as the output.
@@ -60,7 +60,7 @@ The executables are written to `bin`. To build the Windows installer, install In
 
 ## Licences and FFmpeg source code
 
-The Windows FFmpeg build bundled with version 1.0.11 is compiled without Fraunhofer FDK AAC.
+The Windows FFmpeg build bundled with version 1.0.14 is compiled without Fraunhofer FDK AAC.
 
 The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. The bundled [libsrt and mbedTLS licence notices](third_party/srt/) accompany the SRT runtime. OMT and other bundled components have their own [licence notices](licenses/).
 

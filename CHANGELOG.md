@@ -1,5 +1,11 @@
 # fastvideo SRT Sender changelog
 
+## 1.0.14 · 26 December 2026
+
+- Fixed a blank window on startup. You can now reopen the window without interrupting active streams, even if the interface needs to restart.
+- Fixed audio drift and stream interruptions caused by jumps in the source clock.
+- Encoder check now opens in its own window from General setup.
+
 ## 1.0.11 · 25 December 2026
 
 - Send tally to NDI cameras or configure CameraTally transmitters and lamps over USB. Talkback supports USB audio devices.

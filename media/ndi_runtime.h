@@ -1,6 +1,6 @@
 // NDI runtime loaded at run time (not bundled; it comes with NDI Tools or the NDI Runtime installer). The structures follow
 // the NDI SDK (NDIlib_*_t) and are declared here so no SDK header is needed. Taken over from the SDI Converter
-// (Z:\Projects\sdi_converter\src\ndi_runtime.h), same in FastVideo Sender and Receiver (0.2.7).
+// (sdi_converter\src\ndi_runtime.h), same in FastVideo Sender and Receiver (0.2.7).
 // NDI(R) is a registered trademark of Vizrt NDI AB, https://ndi.video/
 #pragma once
 

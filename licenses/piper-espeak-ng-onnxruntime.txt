@@ -9,4 +9,4 @@ onnxruntime.dll, onnxruntime_providers_shared.dll - ONNX Runtime, (c) Microsoft 
 voices\en_US-lessac-high.onnx - Piper voice "lessac" (Blizzard 2013 Lessac data set), see its model card
   https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/lessac/high
 
-Copied from Z:\Projects\ID4\tools\piper and Z:\Projects\ID4\setup\voices (same files as IDentify 4).
+Copied from ID4\tools\piper and ID4\setup\voices (same files as IDentify 4).

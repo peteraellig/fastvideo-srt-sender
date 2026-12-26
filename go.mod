@@ -8,3 +8,6 @@ require (
 )
 
 require github.com/jchv/go-winloader v0.0.0-20250406163304-c1995be93bd1 // indirect
+
+// local copy with small changes, see third_party/go-webview2/LOCAL-CHANGES.md
+replace github.com/jchv/go-webview2 => ./third_party/go-webview2

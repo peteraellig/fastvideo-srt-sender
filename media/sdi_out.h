@@ -1,6 +1,6 @@
-// Copied 2026-11-29 from Z:\Projects\srt_bridge_output\engine\sdi_out.h (FastVideo Streamer receiver).
+// Copied 2026-11-29 from srt_bridge_output\engine\sdi_out.h (FastVideo Streamer receiver).
 // SDI output on a Blackmagic DeckLink port: the decoded pictures and sound are played out with the card's own clock
-// (scheduled playback). Taken over from Z:\Projects\SDI_converter2\src\playout.h (Player, mode choice, port lease),
+// (scheduled playback). Taken over from SDI_converter2\src\playout.h (Player, mode choice, port lease),
 // fed directly by the decoder instead of an OMT receiver, and with as many sound channels as the source has.
 // The output mode follows the picture: same size, frame rate and scan type; a change restarts the output in the new mode.
 #pragma once

@@ -30,7 +30,7 @@ func TestLogRepeatsSummed(t *testing.T) {
 	for i := 0; i < 10000; i++ {
 		lg.Printf("media omt:X (vMix - Output 2): [mpegts @ 000000a38263bf40] non monotonically increasing dts to muxer in stream 1: 46252560 >= %d", 225000+i*1920)
 	}
-	lg.Printf("tile 1: connected to 192.168.1.113:9001")
+	lg.Printf("tile 1: connected to 192.168.1.10:9001")
 	*clock = clock.Add(61 * time.Second)
 	l.mu.Lock()
 	l.tidy()
