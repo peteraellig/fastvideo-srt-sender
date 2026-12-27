@@ -57,3 +57,26 @@ func (d *netDrops) clear(why string) {
 	log.Printf("tile %d: net drops set back to 0 %s (were: SRT %d, overflow %d)", d.tile+1, why, d.srt, d.overflow)
 	d.srt, d.overflow = 0, 0
 }
+
+// quietCount shows a running counter of a receive tile (decode errors, SRT drops) the way "Net drops" works for a send
+// tile: after netDropQuiet without a new one it shows 0 again, so what piled up while the stream started does not
+// stay on the tile for hours. The counter itself keeps counting; only the shown value starts over (Peter's rule).
+type quietCount struct {
+	base, last uint64
+	changed    time.Time
+}
+
+// shown takes the current value of the counter and returns what the tile shows. what/tile only go to the log.
+func (q *quietCount) shown(cur uint64, now time.Time, what string, tile int) uint64 {
+	if cur < q.last || cur < q.base { // the counter started over (new media process, new connection)
+		q.base, q.last, q.changed = 0, cur, now
+	}
+	if cur != q.last {
+		q.last, q.changed = cur, now
+	}
+	if cur > q.base && now.Sub(q.changed) >= netDropQuiet {
+		log.Printf("receiver %d: %s set back to 0 after 1 minute without a new one (were: %d)", tile+1, what, cur-q.base)
+		q.base = cur
+	}
+	return cur - q.base
+}

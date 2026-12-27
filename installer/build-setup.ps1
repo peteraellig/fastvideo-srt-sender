@@ -81,4 +81,5 @@ $name = "fastvideo-SRT-sender-Setup-$version.exe"
 $setup = Join-Path $root "dist\$name"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$setup.sha256", "$hash  $name`n")   # no BOM
+& (Join-Path $root 'tools\Write-VersionFile.ps1') -Program sender -Version $version -Setup $setup
 Get-Item $setup | Select-Object Name, Length, LastWriteTime

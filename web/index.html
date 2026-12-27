@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="talk.css">
+<link rel="stylesheet" href="update.css">
 </head>
 <body>
 <header class="top">
@@ -14,7 +15,7 @@
     <div class="probe" id="probeLine"></div>
   </div>
   <img class="titleLogo" src="title.png" alt="fastvideo SRT sender">
-  <div class="topRight"><div class="credit" id="credit">Peter Aellig</div><div id="clock">–</div></div>
+  <div class="topRight"><button type="button" class="updNote" id="updNote" tabindex="-1" title="Shows the new version and installs it"></button><div><div class="credit" id="credit">Peter Aellig</div><div id="clock">–</div></div></div>
 </header>
 <main>
   <section class="system" id="system">
@@ -95,6 +96,9 @@
         </div>
         <div class="gBox">
           <div class="gHead"><h3>Preview frames</h3><select id="previewRate" aria-label="Preview frames per second" title="Changes at once, the streams keep running"><option value="0">off</option><option value="1">1</option><option value="5">5</option><option value="12.5">12.5</option><option value="25">25</option></select><span class="dim">per second</span><span class="gNote" id="rateMsg"></span></div>
+        </div>
+        <div class="gBox" title="The program looks for a new version after its start and once a day. The note at the top stays until the update is installed, also when the question is switched off.">
+          <div class="gHead"><h3>Updates</h3><label class="gActive"><input type="checkbox" id="updAskStart">ask at program start</label><span class="gNote calm" id="updInfo"></span></div>
         </div>
         <div class="gBox" title="For operation over many days: closes this window and opens it again in the same place, so its browser starts fresh. The program goes on, picture and sound are not interrupted. At the daily time it waits while somebody is working in this window.">
           <div class="gHead"><h3>Window</h3><label class="gActive"><input type="checkbox" id="winDaily">reopen daily at</label><input type="time" id="winTime" aria-label="Time for reopening the window every day" required><span class="gNote" id="winMsg"></span><button type="button" id="winNow">Reopen now</button></div>
@@ -263,6 +267,7 @@
   <div class="helpBody" id="helpBody">Loading…</div>
 </dialog>
 <script src="app.js"></script>
+<script src="update.js"></script>
 <script src="tally.js"></script>
 <script src="talk.js"></script>
 <script src="cameras.js"></script>

@@ -322,7 +322,7 @@ func runProgramWindow(url string, s windowSpec) {
 		if msg == wmClose {
 			if reopen.running.Load() {
 				place, browsers = placeOf(h), browserProcesses()
-			} else if !s.mayClose(h) {
+			} else if !updates.leaving.Load() && !s.mayClose(h) {
 				return 0
 			}
 		}

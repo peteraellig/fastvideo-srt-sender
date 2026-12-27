@@ -15,7 +15,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 syst
 .titleLogo { height: 34px; width: auto; display: block; }
 .topLeft { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .probe { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topRight { text-align: right; white-space: nowrap; overflow: hidden; }
+.topRight { display: flex; justify-content: flex-end; align-items: center; gap: 14px; text-align: right; white-space: nowrap; overflow: hidden; }
 .credit { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
 #clock { font: 600 17px/1.1 ui-monospace, Consolas, monospace; color: #fff; white-space: pre; }
 main { padding: 10px 14px 24px; }

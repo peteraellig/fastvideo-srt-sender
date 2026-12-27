@@ -1,0 +1,14 @@
+/* Note and question about a newer version (update.js). The same in fastvideo SRT sender, receiver and SRT Bridge. */
+.updNote { visibility: hidden; flex: none; box-sizing: border-box; width: 190px; padding: 5px 8px; border: 2px solid #ffe29a; border-radius: 8px; background: #3a2f0c; color: #ffe9b0; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.updNote.on { visibility: visible; }
+dialog.updDlg { position: fixed; inset: 0; z-index: 30; margin: auto; width: min(480px, 94vw); height: max-content; padding: 16px 18px; border: 2px solid #ffe29a; border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .7); }
+.updDlg h2 { font-size: 17px; }
+.updDlg p { margin: 8px 0 0; font-size: 13.5px; }
+#updWarn { min-height: 40px; color: #ffe29a; font-weight: 700; }
+.updBar { height: 8px; margin-top: 8px; border-radius: 4px; background: #0e1830; overflow: hidden; } .updBar i { display: block; height: 100%; width: 0; background: #7fb0ff; }
+#updState { min-height: 38px; } #updState.bad { color: #ff9b9b; font-weight: 700; }
+.updBtns { display: flex; gap: 10px; align-items: center; margin-top: 8px; } .updBtns a { margin-right: auto; color: #7fb0ff; font-size: 13.5px; }
+#updInstall { min-width: 190px; } #updLater { min-width: 84px; }
+/* Narrow windows: sender and receiver show the note at the left, where there is room. In the bridge it takes the place of the word mark. */
+@media (max-width: 1350px) { .top .updNote { position: absolute; left: 14px; } }
+@media (min-width: 1181px) and (max-width: 1499px) { .side .updNote { position: absolute; right: 290px; } .side:has(.updNote.on) .wordmark { visibility: hidden; } }

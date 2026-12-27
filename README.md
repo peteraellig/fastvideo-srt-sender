@@ -1,4 +1,4 @@
-# <img src="logo/fast_video_SRT.png" width="48" alt=""> fastvideo SRT Sender 1.0.14 - new with tally, talkback and PTZ ViscaIP over NDI
+# <img src="logo/fast_video_SRT.png" width="48" alt=""> fastvideo SRT Sender 1.0.16 - new with tally, talkback and PTZ ViscaIP over NDI
 
 
 Sender streams up to four SRT feeds from the venue to the control room and receives one return feed.
@@ -7,15 +7,16 @@ Visit the [fastvideo SRT website](https://fastvideo.ch/srt.html) for a closer lo
 
 **Manuals** · [Tally](https://fastvideo.ch/srt-tally.html) · [Talkback](https://fastvideo.ch/srt-talkback.html) · [PTZ](https://fastvideo.ch/srt-ptz.html)
 
-**[Download Sender 1.0.14 for Windows](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.14)**
+**[Download Sender 1.0.16 for Windows](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.16)**
 
 **fastvideo SRT** · [Sender](https://github.com/peteraellig/fastvideo-srt-sender) · [Bridge](https://github.com/peteraellig/srt-bridge/releases/latest) · [Receiver](https://github.com/peteraellig/fastvideo-srt-receiver)
 
-## Changelog · 1.0.14 · 26 December 2026
+## Changelog · 1.0.16 · 27 December 2026
 
-- Fixed a blank window on startup. You can now reopen the window without interrupting active streams, even if the interface needs to restart.
-- Fixed audio drift and stream interruptions caused by jumps in the source clock.
-- Encoder check now opens in its own window from General setup.
+- Sender checks for updates at startup and daily. Choose **Install** to download and verify the installer. You can turn off the startup prompt under **Updates**.
+- Windows stays awake while Sender is running. The display can still turn off.
+- Error counters reset after a minute without new errors. Details remain in the log.
+- Charts now update in place to reduce the work needed to refresh the display.
 
 [Full changelog](CHANGELOG.md) · [All releases](https://github.com/peteraellig/fastvideo-srt-sender/releases)
 
@@ -50,7 +51,7 @@ Two UHD channels were tested at up to 60p through the full **Sender → Bridge �
 
 ## Install and start your first stream
 
-1. Download and run the [Windows installer for version 1.0.14](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.14). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
+1. Download and run the [Windows installer for version 1.0.16](https://github.com/peteraellig/fastvideo-srt-sender/releases/tag/v1.0.16). The application requires 64-bit Windows and the Microsoft Edge WebView2 Runtime. For SDI input or output, install Blackmagic Desktop Video.
 2. Set up an SRT listener at the other end. The streamer acts as the **SRT caller** for every connection, including the return stream.
 3. Open the settings (⚙) on a send tile. Select an SDI input, an OMT or NDI input, or the test chart, then enter the listener’s host and port. Add a stream ID and passphrase if required. Choose the video quality and audio tracks, then start the tile.
 4. To receive a return stream, configure the listener connection on the receive tile and select SDI, OMT or NDI as the output.
@@ -81,7 +82,7 @@ The executables are written to `bin`. To build the Windows installer, install In
 
 ## Licences and FFmpeg source code
 
-The Windows FFmpeg build bundled with version 1.0.14 is compiled without Fraunhofer FDK AAC.
+The Windows FFmpeg build bundled with version 1.0.16 is compiled without Fraunhofer FDK AAC.
 
 The sender's own code is available under the [BSD Zero Clause License (0BSD)](LICENSE). The installer includes dynamically linked FFmpeg libraries under LGPLv3. The bundled [libsrt and mbedTLS licence notices](third_party/srt/) accompany the SRT runtime. OMT and other bundled components have their own [licence notices](licenses/).
 

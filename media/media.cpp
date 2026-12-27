@@ -558,7 +558,8 @@ static void readCommands(){
 }
 // Pictures lost while a tile starts are not interesting: after 5 s without a new one the count starts at zero.
 // Without such a pause the count stays as it is (a real problem).
-struct DropCount{uint64_t seen=0,base=0;int quiet=0;bool settled=false;};
+// Afterwards it goes back to 0 after 60 s without a new one, like "Net drops" (1.0.15); start = drops of the start.
+struct DropCount{uint64_t seen=0,base=0,start=0;int quiet=0;bool settled=false;};
 struct Tile{std::unique_ptr<TileWorker> worker;DropCount drops;};
 struct Closing{int ch;std::shared_ptr<std::atomic<bool>> done;std::thread thread;};
 class TileSet {
@@ -635,8 +636,10 @@ static int send(const std::string& source,const std::vector<TileConfig>& tiles,c
             lastFrames=videoFrames;
             for(size_t i=0;i<set.tiles.size();++i){auto& wk=*set.tiles[i].worker;if(i)o<<',';uint64_t cnt=wk.encodeCount.exchange(0),us=wk.encodeUs.exchange(0),prep=wk.prepareUs.exchange(0);
                 auto& dc=set.tiles[i].drops;uint64_t raw=wk.dropped.load();
-                if(!dc.settled){if(cnt&&raw==dc.seen)++dc.quiet;else dc.quiet=0;dc.seen=raw;if(dc.quiet>=5){dc.settled=true;dc.base=raw;LOG("TILE_SETTLED ch="<<wk.config().ch<<" start_drops="<<raw);}}
-                o<<"{\"ch\":"<<wk.config().ch<<",\"enc\":"<<jsonStr(wk.config().enc)<<",\"out\":"<<jsonStr(wk.outName())<<",\"frames\":"<<wk.frames.load()<<",\"dropped\":"<<(raw-dc.base)<<",\"start_drops\":"<<(dc.settled?dc.base:raw)<<",\"settled\":"<<(dc.settled?"true":"false")
+                if(!dc.settled){if(cnt&&raw==dc.seen)++dc.quiet;else dc.quiet=0;dc.seen=raw;if(dc.quiet>=5){dc.settled=true;dc.base=dc.start=raw;dc.quiet=0;LOG("TILE_SETTLED ch="<<wk.config().ch<<" start_drops="<<raw);}}
+                else if(raw!=dc.seen){dc.seen=raw;dc.quiet=0;}
+                else if(raw>dc.base&&++dc.quiet>=60){LOG("TILE_DROPS ch="<<wk.config().ch<<" encoder drops set back to 0 after 1 minute without a new one (were: "<<(raw-dc.base)<<")");dc.base=raw;dc.quiet=0;}
+                o<<"{\"ch\":"<<wk.config().ch<<",\"enc\":"<<jsonStr(wk.config().enc)<<",\"out\":"<<jsonStr(wk.outName())<<",\"frames\":"<<wk.frames.load()<<",\"dropped\":"<<(raw-dc.base)<<",\"start_drops\":"<<(dc.settled?dc.start:raw)<<",\"settled\":"<<(dc.settled?"true":"false")
                  <<",\"encode_ms\":"<<(cnt?std::lround(double(us)/cnt/100)/10.0:0)<<",\"prepare_ms\":"<<(cnt?std::lround(double(prep)/cnt/100)/10.0:0)<<",\"path\":"<<(wk.onGpu?"\"gpu\"":"\"cpu\"")<<",\"bytes\":"<<wk.bytes.load()<<",\"error\":"<<jsonStr(wk.lastError())<<'}';}
             o<<"]}";emitJson(3,0,o.str());
         }

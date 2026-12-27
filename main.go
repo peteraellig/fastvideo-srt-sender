@@ -36,6 +36,7 @@ func main() {
 	log.Printf("FastVideo Sender %s starting", version)
 	initJob()
 	noPowerThrottling()
+	keepAwake()
 
 	cfg, note, err := loadConfig(*cfgPath)
 	if err != nil {
@@ -70,6 +71,7 @@ func main() {
 	url := "http://" + ln.Addr().String() + "/"
 	log.Printf("interface on %s", url)
 	reopen.start(filepath.Dir(*cfgPath))
+	updates.start(filepath.Dir(*cfgPath), "sender", engine.activeCount)
 	if *headless {
 		select {}
 	}

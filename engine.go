@@ -37,6 +37,7 @@ type Engine struct {
 	encoder    [4]string                       // encoder the tile uses
 	recv       *Receiver
 	recvMedia  *mediaProcess
+	recvQuiet  recvQuiet // under mu
 	recvSig    string // arguments the receive process was started with
 	recvErr    string
 	sys        *sysMonitor
@@ -464,6 +465,25 @@ type RecvState struct {
 	SRT     *RecvStats `json:"srt"`
 	Media   any        `json:"media"` // status of the decoder process (signal, size, decoder ...)
 	Preview bool       `json:"preview"`
+	// what the tile shows: back to 0 after a minute without a new one (quietCount); the counters in SRT and Media go on
+	ShownErrors uint64 `json:"shown_errors"`
+	ShownDrops  uint64 `json:"shown_drops"`
+}
+
+// recvQuiet holds what a receiving tile shows as "Decode errors" and "SRT drops".
+type recvQuiet struct{ errors, drops quietCount }
+
+func (q *recvQuiet) show(rs *RecvState, media json.RawMessage, tile int) {
+	now := time.Now()
+	var m struct {
+		Errors uint64 `json:"errors"`
+	}
+	if media != nil && json.Unmarshal(media, &m) == nil {
+		rs.ShownErrors = q.errors.shown(m.Errors, now, "decode errors", tile)
+	}
+	if rs.SRT != nil {
+		rs.ShownDrops = q.drops.shown(rs.SRT.Drops, now, "SRT drops", tile)
+	}
 }
 
 // resetNetDrops: the double click on "Net drops" of a send tile.
@@ -555,6 +575,7 @@ func (e *Engine) state() State {
 		} else if merr != "" {
 			st.Recv.Error = merr
 		}
+		e.recvQuiet.show(&st.Recv, raw, 0)
 	}
 	return st
 }
