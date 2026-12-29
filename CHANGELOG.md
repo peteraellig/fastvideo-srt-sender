@@ -1,5 +1,11 @@
 # fastvideo SRT Sender changelog
 
+## 1.0.17 · 29 December 2026
+
+Version 1.0.17 keeps Sender in sync with Receiver. There are no functional changes to Sender.
+
+[Receiver 1.0.17](https://github.com/peteraellig/fastvideo-srt-receiver/releases/tag/v1.0.17) adds tally lights on phones and support for ETH boxes.
+
 ## 1.0.16 · 27 December 2026
 
 This Windows release adds update notifications and fixes issues found during macOS testing.
